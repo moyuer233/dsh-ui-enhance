@@ -1,7 +1,7 @@
 {
-  "name": "@moyuer233/dsh-better-sidebar",
-  "version": "1.5.1",
-  "description": "更好的侧边栏：把工作区收纳进可命名、可折叠的自定义分组；支持拖拽入组/移出、右键重命名、归档或解散，并保留工作区原有全部菜单。",
+  "name": "@moyuer233/dsh-ui-enhance",
+  "version": "1.9.0",
+  "description": "DSH 界面增强：工作区分组、可折叠图标栏、返回对话、悬浮会话面板与同步扫光，以及覆盖全局的克制滑移动效。",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
@@ -18,6 +18,7 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./client.js": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },

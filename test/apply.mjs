@@ -76,7 +76,7 @@ assert.deepEqual(
   ['bsg.archive', 'bsg.moveIn', 'bsg.moveOut', 'bsg.rename', 'bsg.unarchive', 'bsg.ungroup'],
 )
 const overlay = slotEntries.find(entry => entry.options.name === 'shell.overlay')
-assert.equal(overlay.options.id, 'dsh-better-sidebar')
+assert.equal(overlay.options.id, 'dsh-ui-enhance')
 assert.equal(typeof overlay.component, 'function')
 const registry = menus.get('contextMenu.icon')
 assert.equal(registry, undefined)

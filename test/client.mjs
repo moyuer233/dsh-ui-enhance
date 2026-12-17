@@ -7,7 +7,7 @@ globalThis.window = {
 }
 globalThis.localStorage = undefined
 await import('../client.js?test=' + Date.now())
-assert.equal(definition.id, 'dsh-better-sidebar')
+assert.equal(definition.id, '@moyuer233/dsh-ui-enhance')
 const mockReact = {
   createElement() {}, Fragment: 'fragment',
   useCallback() {}, useEffect() {}, useLayoutEffect() {}, useMemo() {}, useRef() {}, useState() {}, useSyncExternalStore() {},
@@ -16,10 +16,10 @@ const plugin = definition.factory(name => {
   assert.equal(name, 'react')
   return mockReact
 })
-assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale'])
+assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  workspaceDragTargetState, buildTreePaths, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, directOverflowButtons, text, zh, en,
 } = plugin.__test
 
@@ -281,6 +281,676 @@ assert.equal(sameLayoutValue({ a: [1, { b: 'x' }] }, { a: [1, { b: 'y' }] }), fa
 assert.equal(sameLayoutValue({ a: [1, 2] }, { a: [1, 2, 3] }), false)
 assert.equal(sameLayoutValue({ a: 1 }, { a: 1, b: undefined }), false)
 
+// Collapsed rail only widens the first grid track and is fully reversible.
+const collapsedColumns = '0px minmax(400px, 1fr) minmax(0px, 420px)'
+const railColumns = railGridColumns(collapsedColumns, true)
+assert.equal(railColumns, '68px minmax(400px, 1fr) minmax(0px, 420px)')
+assert.equal(railGridColumns(railColumns, true), railColumns)
+assert.equal(railGridColumns(railColumns, false), collapsedColumns)
+assert.equal(railGridColumns('280px minmax(400px, 1fr) minmax(0px, 420px)', false), '280px minmax(400px, 1fr) minmax(0px, 420px)')
+
+// Rail CSS must never display:none the logo row that contains the native
+// fixed-position expand toggle.
+const logoRule = CSS_TEXT.match(/html\[data-windows-titlebar\] \[data-bsg-rail\] \[class\*="_logoRow"\]\s*\{([^}]*)\}/)
+assert.ok(logoRule)
+assert.match(logoRule[1], /display:\s*flex\s*!important/)
+assert.match(logoRule[1], /overflow:\s*visible\s*!important/)
+assert.doesNotMatch(logoRule[1], /display:\s*none/)
+
+// Deterministic DOM harness for the rail controller lifecycle.
+class FakeElement {
+  constructor(tokens = [], attrs = {}) {
+    this.classList = new Set(tokens)
+    this.classList.contains = value => this.classList.has(value)
+    this.attrs = new Map(Object.entries(attrs))
+    this.children = []
+    this.parentElement = null
+    this.isConnected = false
+    this.cssVars = new Map()
+    this.style = {
+      gridTemplateColumns: attrs.grid || '',
+      setProperty: (name, value) => { this.cssVars.set(name, String(value)) },
+      getPropertyValue: name => this.cssVars.get(name) || '',
+      removeProperty: name => { this.cssVars.delete(name) },
+    }
+    this.observers = []
+    this.listeners = new Map()
+    this.rect = null
+    this.testId = ''
+  }
+  addEventListener(type, listener) {
+    if (!this.listeners.has(type)) this.listeners.set(type, [])
+    this.listeners.get(type).push(listener)
+  }
+  removeEventListener(type, listener) {
+    this.listeners.set(type, (this.listeners.get(type) || []).filter(item => item !== listener))
+  }
+  emit(type, event) {
+    for (const listener of [...(this.listeners.get(type) || [])]) listener(event)
+  }
+  setPointerCapture() {}
+  releasePointerCapture() {}
+  getBoundingClientRect() {
+    const rect = this.rect || { left: 1500, top: 140, right: 1840, bottom: 512 }
+    const dx = parseFloat(this.cssVars.get('--bsg-sp-x') || '0')
+    const dy = parseFloat(this.cssVars.get('--bsg-sp-y') || '0')
+    return {
+      left: rect.left + dx,
+      top: rect.top + dy,
+      right: rect.right + dx,
+      bottom: rect.bottom + dy,
+      width: rect.right - rect.left,
+      height: rect.bottom - rect.top,
+    }
+  }
+  getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null }
+  hasAttribute(name) { return this.attrs.has(name) }
+  closest(selector) {
+    if (selector !== '[data-bsg-exiting]') return null
+    let node = this
+    while (node) {
+      if (node.hasAttribute?.('data-bsg-exiting')) return node
+      node = node.parentElement
+    }
+    return null
+  }
+  cloneNode() {
+    const clone = new FakeElement([...this.classList], Object.fromEntries(this.attrs))
+    clone.rect = this.rect
+    for (const [name, value] of this.cssVars) clone.cssVars.set(name, value)
+    return clone
+  }
+  querySelectorAll() { return [] }
+  remove() { this.parentElement?.removeChild(this) }
+  setAttribute(name, value) {
+    this.attrs.set(name, String(value))
+    this.notifyAttribute(name)
+  }
+  removeAttribute(name) {
+    this.attrs.delete(name)
+    this.notifyAttribute(name)
+  }
+  notifyAttribute(name) {
+    for (const observer of this.observers) observer.onAttribute(this, name)
+    let ancestor = this.parentElement
+    while (ancestor) {
+      for (const observer of ancestor.observers) {
+        if (observer.targets.some(entry => entry.target === ancestor && entry.options.subtree)) {
+          observer.onAttribute(this, name)
+        }
+      }
+      ancestor = ancestor.parentElement
+    }
+  }
+  setColumns(value) {
+    this.style.gridTemplateColumns = value
+    for (const observer of this.observers) observer.onAttribute(this, 'style')
+  }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (selector === '[data-sidebar-toggle]' && child.hasAttribute('data-sidebar-toggle')) return child
+      if (selector === '[data-sidebar-list-area]' && child.hasAttribute('data-sidebar-list-area')) return child
+      if (selector === '[role="tree"]' && child.getAttribute('role') === 'tree') return child
+      const found = child.querySelector(selector)
+      if (found) return found
+    }
+    return null
+  }
+  markConnected(value) {
+    this.isConnected = value
+    for (const child of this.children) child.markConnected(value)
+  }
+  appendChild(child) {
+    if (child.parentElement) child.parentElement.removeChild(child)
+    this.children.push(child)
+    child.parentElement = this
+    child.markConnected(this.isConnected)
+    for (const observer of this.observers) observer.onChildList(this)
+    return child
+  }
+  insertBefore(node, reference) {
+    if (node.parentElement) node.parentElement.removeChild(node)
+    if (reference === null || reference === undefined) return this.appendChild(node)
+    const index = this.children.indexOf(reference)
+    if (index < 0) throw new Error('reference node is not a child')
+    this.children.splice(index, 0, node)
+    node.parentElement = this
+    node.markConnected(this.isConnected)
+    for (const observer of this.observers) observer.onChildList(this)
+    return node
+  }
+  removeChild(child) {
+    const index = this.children.indexOf(child)
+    if (index >= 0) this.children.splice(index, 1)
+    child.parentElement = null
+    child.markConnected(false)
+    for (const observer of this.observers) observer.onChildList(this)
+    return child
+  }
+  replaceChild(next, old) {
+    const index = this.children.indexOf(old)
+    if (index >= 0) this.children[index] = next
+    old.parentElement = null
+    old.markConnected(false)
+    next.parentElement = this
+    next.markConnected(this.isConnected)
+    for (const observer of this.observers) observer.onChildList(this)
+    return old
+  }
+}
+class FakeMutationObserver {
+  constructor(callback) {
+    this.callback = callback
+    this.targets = []
+  }
+  observe(target, options) {
+    this.targets.push({ target, options })
+    target.observers.push(this)
+  }
+  disconnect() {
+    for (const { target } of this.targets) target.observers = target.observers.filter(item => item !== this)
+    this.targets = []
+  }
+  onAttribute(target, name) {
+    for (const entry of this.targets) {
+      if (!entry.options.attributes) continue
+      let inSubtree = false
+      for (let node = target.parentElement; node; node = node.parentElement) {
+        if (node === entry.target) { inSubtree = true; break }
+      }
+      if (entry.target !== target && !(entry.options.subtree && inSubtree)) continue
+      if (!entry.options.attributeFilter || entry.options.attributeFilter.includes(name)) {
+        this.callback([{ type: 'attributes', attributeName: name, target }])
+      }
+    }
+  }
+  onChildList(target) {
+    for (const entry of this.targets) {
+      if (entry.target === target && entry.options.childList) this.callback([{ type: 'childList', target }])
+    }
+  }
+}
+function makeSidebarTree(columns, collapsed = true) {
+  const body = new FakeElement(['body'])
+  body.markConnected(true)
+  let toggle = null
+  const build = (frame, column, root, suffix) => {
+    const logo = new FakeElement(['wtg9ga_logoRow'])
+    toggle = new FakeElement([], { 'data-sidebar-toggle': '' })
+    logo.appendChild(toggle)
+    root.appendChild(logo)
+    column.appendChild(root)
+    frame.appendChild(column)
+    return toggle
+  }
+  const app = new FakeElement()
+  body.appendChild(app)
+  let frame = new FakeElement(['wtg9ga_frame'], collapsed ? { 'data-sidebar-collapsed': '', grid: columns } : { grid: columns })
+  app.appendChild(frame)
+  let column = new FakeElement(['wtg9ga_sidebarCol'])
+  let root = new FakeElement(['wtg9ga_root', 'wtg9ga_collapsed'])
+  build(frame, column, root, 'a')
+  const win = {
+    document: {
+      body,
+      querySelector: selector => body.querySelector(selector),
+      createElement: tag => new FakeElement([tag]),
+      createElementNS: (_ns, tag) => new FakeElement([tag]),
+    },
+    MutationObserver: FakeMutationObserver,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+  }
+  return { win, body, app, get frame() { return frame }, get column() { return column }, get root() { return root }, get toggle() { return toggle } }
+}
+
+const railDom = makeSidebarTree(collapsedColumns, true)
+const rail = installSidebarRail(railDom.win)
+assert.equal(rail.nodes().root, railDom.root)
+assert.equal(rail.nodes().frame, railDom.frame)
+assert.equal(railDom.root.hasAttribute('data-bsg-rail'), true)
+assert.match(railDom.frame.style.gridTemplateColumns, /^68px /)
+// Native toggle is still in the document and is not inside display:none CSS.
+assert.equal(railDom.toggle.isConnected, true)
+assert.equal(railDom.win.document.querySelector('[data-sidebar-toggle]'), railDom.toggle)
+
+// Expand -> collapse -> drawer never reserves the rail track.
+railDom.frame.removeAttribute('data-sidebar-collapsed')
+assert.equal(railDom.root.hasAttribute('data-bsg-rail'), false)
+assert.equal(railDom.frame.style.gridTemplateColumns, collapsedColumns)
+railDom.frame.setAttribute('data-sidebar-collapsed', '')
+assert.equal(railDom.root.hasAttribute('data-bsg-rail'), true)
+railDom.frame.setAttribute('data-sidebar-drawer', '')
+assert.equal(railDom.root.hasAttribute('data-bsg-rail'), false)
+assert.equal(railDom.frame.style.gridTemplateColumns, collapsedColumns)
+railDom.frame.removeAttribute('data-sidebar-drawer')
+assert.equal(railDom.root.hasAttribute('data-bsg-rail'), true)
+
+// Replacing the root inside the same frame rebinds observers and re-enhances.
+const replacementRoot = new FakeElement(['wtg9ga_root', 'wtg9ga_collapsed'])
+const replacementLogo = new FakeElement(['wtg9ga_logoRow'])
+const replacementToggle = new FakeElement([], { 'data-sidebar-toggle': '' })
+replacementLogo.appendChild(replacementToggle)
+replacementRoot.appendChild(replacementLogo)
+railDom.column.replaceChild(replacementRoot, railDom.root)
+assert.equal(rail.nodes().root, replacementRoot)
+assert.equal(replacementRoot.hasAttribute('data-bsg-rail'), true)
+railDom.frame.removeAttribute('data-sidebar-collapsed')
+assert.equal(replacementRoot.hasAttribute('data-bsg-rail'), false)
+railDom.frame.setAttribute('data-sidebar-collapsed', '')
+assert.equal(replacementRoot.hasAttribute('data-bsg-rail'), true)
+
+// Replacing the whole frame rebinds again; observer mutation still controls it.
+const newFrame = new FakeElement(['wtg9ga_frame'], { 'data-sidebar-collapsed': '', grid: collapsedColumns })
+const newColumn = new FakeElement(['wtg9ga_sidebarCol'])
+const newRoot = new FakeElement(['wtg9ga_root', 'wtg9ga_collapsed'])
+const newLogo = new FakeElement(['wtg9ga_logoRow'])
+newLogo.appendChild(new FakeElement([], { 'data-sidebar-toggle': '' }))
+newRoot.appendChild(newLogo)
+newColumn.appendChild(newRoot)
+// Build detached then attach once so only the app child-list mutation fires.
+newFrame.appendChild(newColumn)
+railDom.app.replaceChild(newFrame, railDom.frame)
+assert.equal(rail.nodes().root, newRoot)
+assert.equal(rail.nodes().frame, newFrame)
+assert.equal(newRoot.hasAttribute('data-bsg-rail'), true)
+assert.match(newFrame.style.gridTemplateColumns, /^68px /)
+newFrame.removeAttribute('data-sidebar-collapsed')
+assert.equal(newRoot.hasAttribute('data-bsg-rail'), false)
+assert.equal(newFrame.style.gridTemplateColumns, collapsedColumns)
+newFrame.setAttribute('data-sidebar-collapsed', '')
+assert.equal(newRoot.hasAttribute('data-bsg-rail'), true)
+
+// Unmount restores the host grid and disconnects both observers.
+rail.dispose()
+assert.equal(newRoot.hasAttribute('data-bsg-rail'), false)
+assert.equal(newFrame.style.gridTemplateColumns, collapsedColumns)
+assert.equal(newRoot.observers.length, 0)
+assert.equal(newFrame.observers.length, 0)
+assert.equal(railDom.app.observers.length, 0)
+
+// Collapsed rail: a direct "Back to conversation" control appears only on a
+// non-conversation panel and returns through the native layout service.
+const navDom = makeSidebarTree(collapsedColumns, true)
+let onConversation = true
+let returnClicks = 0
+let panelListener = null
+let unsubscribedPanel = false
+const navRail = installSidebarRail(navDom.win, {
+  returnLabel: '返回对话',
+  isConversation: () => onConversation,
+  subscribePanel: listener => { panelListener = listener; return () => { unsubscribedPanel = true } },
+  onReturn: () => { returnClicks += 1; onConversation = true; panelListener() },
+})
+const returnButton = navDom.root.children[0]
+assert.equal(returnButton.className, 'bsg-rail-return')
+assert.equal(returnButton.hasAttribute('data-bsg-return'), true)
+assert.equal(returnButton.hasAttribute('hidden'), true)
+assert.equal(returnButton.getAttribute('aria-label'), '返回对话')
+assert.equal(returnButton.children[0].classList.has('svg'), true)
+onConversation = false
+panelListener()
+assert.equal(returnButton.hasAttribute('hidden'), false)
+returnButton.emit('click', {})
+assert.equal(returnClicks, 1)
+assert.equal(returnButton.hasAttribute('hidden'), true)
+
+// A host remount moves the single owned button into the new rail root.
+onConversation = false
+panelListener()
+const navReplacement = new FakeElement(['wtg9ga_root', 'wtg9ga_collapsed'])
+const navLogo = new FakeElement(['wtg9ga_logoRow'])
+navLogo.appendChild(new FakeElement([], { 'data-sidebar-toggle': '' }))
+navReplacement.appendChild(navLogo)
+navDom.column.replaceChild(navReplacement, navDom.root)
+assert.equal(returnButton.parentElement, navReplacement)
+assert.equal(returnButton.hasAttribute('hidden'), false)
+navRail.dispose()
+assert.equal(returnButton.parentElement, null)
+assert.equal(unsubscribedPanel, true)
+
+// Built-in Session panel: never reserve transcript space; behave as a floating
+// card that can be dragged, remembers its placement, and rebinds on remount.
+assert.match(CSS_TEXT, /\[data-conversation-content\]:has\(\[data-session-panel-probe\]\[data-session-panel-reserve\]\)\s*\{\s*--dsh-chat-end-reserve:\s*0px\s*!important/)
+assert.match(CSS_TEXT, /\[data-session-panel-probe\]\s*\{\s*width:\s*1px\s*!important/s)
+assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\][^}]*box-shadow:[^}]*!important/s)
+assert.doesNotMatch(CSS_TEXT.match(/\[data-session-panel\]\[data-bsg-sp-float\]\s*\{[^}]*\}/s)?.[0] || '', /padding-top\s*:/)
+assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp-running\][^}]*conic-gradient/s)
+// Global motion system: spring tokens, composited interactions, and a full
+// reduced-motion escape hatch for every animation it introduces.
+assert.match(CSS_TEXT, /--bsg-glide:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
+assert.match(CSS_TEXT, /--bsg-bounce:\s*cubic-bezier\(0\.34,\s*1\.56,\s*0\.64,\s*1\)/)
+assert.match(CSS_TEXT, /\[data-bsg-frame\]\s*\{[^}]*transition:\s*grid-template-columns\s+320ms\s+var\(--bsg-glide-soft\)/s)
+assert.match(CSS_TEXT, /button:not\(:disabled\):active[^}]*scale:\s*0\.955/s)
+assert.doesNotMatch(CSS_TEXT, /@keyframes bsg-surface-in|@keyframes bsg-pop-out|@keyframes bsg-pop-in|@keyframes bsg-popover-in|@keyframes bsg-pop-retract/)
+assert.match(CSS_TEXT, /::view-transition-new\(root\)\s*\{\s*animation:\s*bsg-vt-in/s)
+// Redesigned motion: menus and dialogs are pure directional Glide, with no
+// scale overshoot. Pop overshoot is reserved for tiny tooltip/status feedback.
+assert.match(CSS_TEXT, /--bsg-pop:\s*cubic-bezier\(0\.2,\s*1\.28,\s*0\.32,\s*1\)/)
+const glideOut = CSS_TEXT.match(/@keyframes bsg-slide-out\s*\{([\s\S]*?)\n\}/)?.[1] || ''
+assert.match(glideOut, /var\(--bsg-slide-from-x, 0px\) var\(--bsg-slide-from-y, -10px\)/)
+assert.doesNotMatch(glideOut, /scale:/)
+assert.match(CSS_TEXT, /\[role="menu"\], \[role="listbox"\], \.bsg-popover\s*\{[^}]*animation:\s*bsg-slide-out\s+220ms\s+var\(--bsg-glide\)/s)
+const dialogIn = CSS_TEXT.match(/@keyframes bsg-dialog-in\s*\{([\s\S]*?)\n\}/)?.[1] || ''
+const dialogOut = CSS_TEXT.match(/@keyframes bsg-dialog-out\s*\{([\s\S]*?)\n\}/)?.[1] || ''
+assert.doesNotMatch(dialogIn, /scale:/)
+assert.doesNotMatch(dialogOut, /scale:/)
+assert.match(CSS_TEXT, /@keyframes bsg-tip-pop[\s\S]*?scale:\s*1\.025[\s\S]*?filter:\s*blur\(1\.5px\)/)
+assert.match(CSS_TEXT, /\[role="tooltip"\]\s*\{\s*animation:\s*bsg-tip-pop\s+150ms\s+var\(--bsg-pop\)/)
+assert.match(CSS_TEXT, /@keyframes bsg-badge-pop[\s\S]*?scale:\s*1\.04/)
+assert.match(CSS_TEXT, /\.bsg-exit-ghost--popover,[^{]*\{\s*animation:\s*bsg-slide-retract\s+140ms\s+var\(--bsg-exit\)/)
+assert.match(CSS_TEXT, /button svg,\s*\[role="button"\] svg[^}]*transition:[^}]*var\(--bsg-pop\)/s)
+assert.match(CSS_TEXT, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\*::after\s*\{\s*animation-duration:\s*0\.01ms\s*!important[\s\S]*?transition-duration:\s*0\.01ms\s*!important/)
+assert.match(CSS_TEXT, /animation:\s*bsg-session-panel-sweep\s+6\.2s\s+linear\s+infinite/)
+assert.match(CSS_TEXT, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*data-bsg-sp-running[^}]*animation:\s*none/s)
+// Main-view page changes snapshot the host content column itself while the
+// shell stays put; the update callback still runs and the marker is cleaned.
+assert.match(CSS_TEXT, /html\[data-bsg-page-motion\] \[data-global-panel\][\s\S]*?view-transition-name:\s*bsg-main-content/)
+assert.match(CSS_TEXT, /html\[data-bsg-page-motion\] \[data-conversation-content\][\s\S]*?view-transition-name:\s*bsg-main-content/)
+assert.match(CSS_TEXT, /::view-transition-old\(bsg-main-content\)\s*\{[^}]*bsg-page-out/s)
+assert.match(CSS_TEXT, /::view-transition-new\(bsg-main-content\)\s*\{[^}]*bsg-page-in/s)
+const pageHtmlAttrs = new Set()
+let pageUpdates = 0
+let pageTransitions = 0
+const pageDoc = {
+  documentElement: { setAttribute: name => pageHtmlAttrs.add(name), removeAttribute: name => pageHtmlAttrs.delete(name) },
+  startViewTransition: callback => {
+    pageTransitions++
+    const promise = Promise.resolve().then(callback)
+    return { finished: promise.then(() => {}, () => {}) }
+  },
+}
+const pageWin = { document: pageDoc, matchMedia: () => ({ matches: false }), setTimeout: () => 1 }
+startPageTransition(pageWin, () => { pageUpdates++; assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), true) })
+assert.equal(pageTransitions, 1)
+assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), true)
+await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+assert.equal(pageUpdates, 1)
+assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), false)
+const reducedPageWin = { document: pageDoc, matchMedia: () => ({ matches: true }) }
+startPageTransition(reducedPageWin, () => { pageUpdates++ })
+assert.equal(pageTransitions, 1)
+assert.equal(pageUpdates, 2)
+assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), false)
+// Direction-aware popups: below trigger grows downward from its top edge;
+// above trigger rises upward from its bottom edge; side placements mirror.
+assert.equal(popupOriginFor({ left: 100, top: 200, width: 220, height: 160 }, { x: 120, y: 150 }, { width: 1920, height: 1032 }), 'top')
+assert.equal(popupOriginFor({ left: 100, top: 600, width: 220, height: 160 }, { x: 120, y: 800 }, { width: 1920, height: 1032 }), 'bottom')
+assert.equal(popupOriginFor({ left: 420, top: 180, width: 220, height: 160 }, { x: 360, y: 220 }, { width: 1920, height: 1032 }), 'left')
+assert.equal(popupOriginFor({ left: 40, top: 180, width: 220, height: 160 }, { x: 320, y: 220 }, { width: 1920, height: 1032 }), 'right')
+assert.equal(popupOriginFor({ left: 850, top: 760, width: 220, height: 160 }, null, { width: 1920, height: 1032 }), 'bottom')
+assert.match(CSS_TEXT, /::view-transition-group\(bsg-main-content\)/)
+assert.match(CSS_TEXT, /::view-transition-group\(bsg-main-content\)\s*\{\s*animation-duration:\s*180ms/)
+assert.match(CSS_TEXT, /@keyframes bsg-page-out\s*\{\s*to\s*\{\s*opacity:\s*0;\s*\}\s*\}/)
+assert.match(CSS_TEXT, /@keyframes bsg-page-in\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*to\s*\{\s*opacity:\s*1;\s*\}\s*\}/)
+assert.doesNotMatch(CSS_TEXT.match(/@keyframes bsg-page-in\s*\{([^\n}]*)\}/)?.[1] || '', /blur|translate|scale/)
+assert.doesNotMatch(CSS_TEXT.match(/@keyframes bsg-page-out\s*\{([^\n}]*)\}/)?.[1] || '', /translate|scale/)
+assert.match(CSS_TEXT, /@keyframes bsg-slide-out[\s\S]*?var\(--bsg-slide-from-x, 0px\) var\(--bsg-slide-from-y, -10px\)/)
+assert.match(CSS_TEXT, /@keyframes bsg-slide-retract[\s\S]*?var\(--bsg-slide-exit-x, 0px\) var\(--bsg-slide-exit-y, -6px\)/)
+assert.match(CSS_TEXT, /--bsg-origin-x, left\) var\(--bsg-origin-y, top\)/)
+// Native settings: the persistent right pane fades its new section in only
+// when the active left navigation changes, not on unrelated rerenders.
+assert.match(CSS_TEXT, /\[data-shortcut-modal="settings"\] > \[class\*="_options"\]\[data-bsg-settings-reveal\][^}]*animation:\s*bsg-settings-reveal/s)
+assert.match(CSS_TEXT, /@keyframes bsg-settings-reveal[\s\S]*?from\s*\{[^}]*opacity:\s*0;[^}]*translate:\s*0 8px/)
+const settingsPane = {
+  offsetWidth: 100, attrs: new Set(), reveals: 0, removes: 0,
+  setAttribute(name) { this.attrs.add(name); this.reveals++ },
+  removeAttribute(name) { this.attrs.delete(name); this.removes++ },
+}
+const navA = { id: 'general' }
+const navB = { id: 'model' }
+let activeNav = navA
+const settingsPanel = {
+  lastElementChild: settingsPane,
+  querySelector(selector) {
+    if (selector === 'nav button[aria-current="true"]') return activeNav
+    if (selector === ':scope > [class*="_options"]') return settingsPane
+    return null
+  },
+}
+const settingsBody = { observers: [] }
+let settingsOpen = false
+let settingsQueue = []
+const settingsWin = {
+  document: { body: settingsBody, querySelector: selector => selector === '[data-shortcut-modal="settings"]' && settingsOpen ? settingsPanel : null },
+  MutationObserver: FakeMutationObserver,
+  requestAnimationFrame: callback => { settingsQueue.push(callback); return settingsQueue.length },
+  cancelAnimationFrame: () => {},
+  matchMedia: () => ({ matches: false }),
+}
+settingsOpen = true
+const settingsMotion = installSettingsTransitions(settingsWin)
+const flushSettings = () => { const jobs = settingsQueue; settingsQueue = []; for (const job of jobs) job() }
+flushSettings()
+assert.equal(settingsPane.reveals, 0)
+activeNav = navB
+settingsMotion.check()
+assert.equal(settingsPane.reveals, 1)
+assert.equal(settingsPane.attrs.has('data-bsg-settings-reveal'), true)
+settingsMotion.check()
+assert.equal(settingsPane.reveals, 1)
+settingsPane.attrs.delete('data-bsg-settings-reveal')
+activeNav = navA
+settingsMotion.check()
+assert.equal(settingsPane.reveals, 2)
+assert.equal(settingsPane.removes, 2)
+settingsMotion.dispose()
+assert.equal(settingsBody.observers.length, 0)
+// Thoughtful defaults: short directional item cascades, list-row staging,
+// grow-from-anchor drop lines, lifted dragged panel, rail return entrance and
+// secondary dialog content arriving just behind its shell.
+assert.match(CSS_TEXT, /@keyframes bsg-list-row-in[\s\S]*?calc\(var\(--bsg-slide-from-y, -10px\) \* 0\.3\)/)
+assert.match(CSS_TEXT, /\.bsg-popover:not\(\.bsg-exit-ghost\)\) > :nth-child\(7\)\s*\{\s*animation-delay:\s*90ms/)
+assert.match(CSS_TEXT, /@keyframes bsg-activity-row-in[\s\S]*?translate:\s*0 4px/)
+assert.match(CSS_TEXT, /@keyframes bsg-drop-line-grow[\s\S]*?scaleX\(0\.12\)/)
+assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp-dragging\]\s*\{\s*scale:\s*1\.014/)
+assert.match(CSS_TEXT, /@keyframes bsg-return-in[\s\S]*?translate:\s*-6px 0/)
+assert.match(CSS_TEXT, /@keyframes bsg-dialog-child[\s\S]*?translate:\s*0 6px/)
+assert.match(CSS_TEXT, /\.bsg-modal-dialog:not\(\.bsg-exit-ghost\) > :nth-child\(2\)\s*\{\s*animation-delay:\s*30ms/)
+assert.match(CSS_TEXT, /\.bsg-modal-mask\.bsg-exit-ghost::after\s*\{\s*animation:\s*none\s*!important/)
+
+// Real DOM-controller coverage for OCR findings: native-dialog ghost kind,
+// mask pseudo suppression, bubbling animationend, synchronous direction and
+// stale-origin refresh for a reused/reopened surface.
+function makeEventDoc(body, list) {
+  const listeners = new Map()
+  return {
+    body,
+    listeners,
+    querySelectorAll: list,
+    addEventListener(type, listener) {
+      if (!listeners.has(type)) listeners.set(type, [])
+      listeners.get(type).push(listener)
+    },
+    removeEventListener(type, listener) {
+      listeners.set(type, (listeners.get(type) || []).filter(item => item !== listener))
+    },
+    emit(type, event) {
+      for (const listener of [...(listeners.get(type) || [])]) listener(event)
+    },
+  }
+}
+
+const exitBody = new FakeElement(['body'])
+exitBody.markConnected(true)
+const nativeDialog = new FakeElement([], { role: 'dialog' })
+nativeDialog.rect = { left: 500, top: 180, right: 880, bottom: 560 }
+const modalMask = new FakeElement(['bsg-modal-mask'])
+modalMask.rect = { left: 0, top: 0, right: 1920, bottom: 1032 }
+exitBody.appendChild(nativeDialog)
+exitBody.appendChild(modalMask)
+const exitDoc = makeEventDoc(exitBody, () => exitBody.children.filter(child => child.isConnected))
+const exitWin = {
+  document: exitDoc,
+  MutationObserver: FakeMutationObserver,
+  matchMedia: () => ({ matches: false }),
+  getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+}
+const exits = installExitChoreography(exitWin)
+exits.snapshot()
+exitBody.removeChild(nativeDialog)
+const dialogGhost = exitBody.children.find(child => child.hasAttribute('data-bsg-exiting') && child.classList.has('bsg-exit-ghost--dialog'))
+assert.ok(dialogGhost, 'native role=dialog ghost must use dialog retraction')
+assert.equal(dialogGhost.style.pointerEvents, 'none')
+assert.equal(dialogGhost.style.zIndex, '2147483000')
+// A descendant's animationend must not remove the whole ghost.
+dialogGhost.emit('animationend', { target: {} })
+assert.equal(dialogGhost.parentElement, exitBody)
+dialogGhost.emit('animationend', { target: dialogGhost })
+assert.equal(dialogGhost.parentElement, null)
+exitBody.removeChild(modalMask)
+const maskGhost = exitBody.children.find(child => child.hasAttribute('data-bsg-exiting') && child.classList.has('bsg-exit-ghost--mask'))
+assert.ok(maskGhost, 'mask clone has its own fade exit')
+maskGhost.emit('animationend', { target: maskGhost })
+assert.equal(maskGhost.parentElement, null)
+exits.dispose()
+assert.equal(exitBody.observers.length, 0)
+
+const directionBody = new FakeElement(['body'])
+directionBody.markConnected(true)
+const directionDoc = makeEventDoc(directionBody, () => directionBody.children.filter(child => child.isConnected))
+let directionNow = 1000
+const directionWin = {
+  document: directionDoc,
+  MutationObserver: FakeMutationObserver,
+  performance: { now: () => directionNow },
+  innerWidth: 1920,
+  innerHeight: 1032,
+}
+const directions = installDirectionalMotion(directionWin)
+const popup = new FakeElement([], { role: 'menu' })
+popup.rect = { left: 100, top: 200, right: 320, bottom: 360 }
+directionDoc.emit('pointermove', { clientX: 120, clientY: 150 })
+directionBody.appendChild(popup)
+// Decoration is synchronous inside the mutation callback, before any paint.
+assert.equal(popup.getAttribute('data-bsg-motion-origin'), 'top')
+assert.equal(popup.style.getPropertyValue('--bsg-slide-from-y'), '-10px')
+// A reused surface that opens below a new trigger recomputes through the
+// attribute path; its style variables and exit direction refresh with it.
+directionNow += 2000
+directionDoc.emit('pointermove', { clientX: 120, clientY: 800 })
+popup.setAttribute('aria-expanded', 'true')
+assert.equal(popup.getAttribute('data-bsg-motion-origin'), 'bottom')
+assert.equal(popup.style.getPropertyValue('--bsg-slide-from-y'), '10px')
+assert.equal(popup.style.getPropertyValue('--bsg-slide-exit-y'), '6px')
+assert.equal(popup.style.getPropertyValue('--bsg-tip-from-y'), '3px')
+directionBody.removeChild(popup)
+assert.equal(popup.hasAttribute('data-bsg-motion-origin'), false)
+popup.rect = { left: 100, top: 600, right: 320, bottom: 760 }
+directionBody.appendChild(popup)
+assert.equal(popup.getAttribute('data-bsg-motion-origin'), 'bottom')
+directions.dispose()
+assert.equal(directionBody.observers.length, 0)
+assert.equal((directionDoc.listeners.get('pointermove') || []).length, 0)
+const navTarget = (className, attrs = {}) => ({
+  matches: selector => selector === 'button[class*="_panelRow"]' && className.includes('_panelRow'),
+  attrs,
+  hasAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) },
+  getAttribute(name) { return this.attrs[name] ?? null },
+})
+assert.equal(isPanelNavigationTarget(navTarget('wtg9ga_panelRow', {})), true)
+assert.equal(isPanelNavigationTarget(navTarget('wtg9ga_panelUnpin')), false)
+assert.equal(isPanelNavigationTarget(navTarget('wtg9ga_panelRow', { 'aria-haspopup': 'menu' })), false)
+assert.equal(isPanelNavigationTarget(navTarget('wtg9ga_panelRow', { 'aria-current': 'page' })), false)
+const floatBody = new FakeElement(['body'])
+floatBody.markConnected(true)
+let floatPanel = new FakeElement([], { 'data-session-panel': 'docked' })
+floatPanel.rect = { left: 1500, top: 140, right: 1840, bottom: 512 }
+floatBody.appendChild(floatPanel)
+const floatToggle = new FakeElement([], { 'data-session-panel-toggle': '' })
+const floatStorage = memoryStorage()
+let floatQueue = []
+let floatNextId = 1
+const floatWindowListeners = new Map()
+const floatWin = {
+  document: {
+    body: floatBody,
+    querySelector: selector => {
+      if (selector === '[data-session-panel]') return floatPanel.isConnected ? floatPanel : null
+      if (selector === '[data-session-panel-toggle]') return floatToggle
+      return null
+    },
+  },
+  MutationObserver: FakeMutationObserver,
+  requestAnimationFrame: callback => { floatQueue.push(callback); return floatNextId++ },
+  cancelAnimationFrame: () => {},
+  innerWidth: 1920,
+  innerHeight: 1032,
+  localStorage: floatStorage,
+  addEventListener(type, listener) {
+    if (!floatWindowListeners.has(type)) floatWindowListeners.set(type, [])
+    floatWindowListeners.get(type).push(listener)
+  },
+  removeEventListener(type, listener) {
+    floatWindowListeners.set(type, (floatWindowListeners.get(type) || []).filter(item => item !== listener))
+  },
+}
+const floatSync = () => { const jobs = floatQueue; floatQueue = []; for (const job of jobs) job() }
+const floating = installFloatingSessionPanel(floatWin)
+assert.equal(floating.nodes().panel, floatPanel)
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-float'), true)
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-running'), false)
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '0px')
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '0px')
+
+// Running work mirrored from the native toggle lights the card border;
+// finishing removes the sweep without touching placement.
+floatToggle.setAttribute('data-running', '')
+floatSync()
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-running'), true)
+floatToggle.removeAttribute('data-running')
+floatSync()
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-running'), false)
+floatToggle.setAttribute('data-running', '')
+floatSync()
+
+let prevented = false
+floatPanel.emit('pointerdown', { button: 0, target: floatPanel, clientX: 100, clientY: 50, pointerId: 1, preventDefault: () => { prevented = true } })
+assert.equal(prevented, true)
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-dragging'), true)
+// Pressing a child control must not start a window drag.
+floatPanel.emit('pointercancel', { pointerId: 1 })
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-dragging'), false)
+floatPanel.emit('pointerdown', { button: 0, target: floatPanel, clientX: 100, clientY: 50, pointerId: 1, preventDefault() {} })
+floatPanel.emit('pointermove', { clientX: 160, clientY: 90 })
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '60px')
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '40px')
+floatPanel.emit('pointermove', { clientX: 1000, clientY: 1000 })
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '72px')
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '464px')
+floatPanel.emit('pointerup', { pointerId: 1 })
+assert.equal(floatPanel.hasAttribute('data-bsg-sp-dragging'), false)
+assert.deepEqual(JSON.parse(floatStorage.getItem(SESSION_FLOAT_STORAGE_KEY)), { x: 72, y: 464 })
+
+// A session/view remount replaces the aside element; bind the new one and keep placement.
+const secondPanel = new FakeElement([], { 'data-session-panel': 'docked' })
+secondPanel.rect = { left: 1500, top: 140, right: 1840, bottom: 512 }
+floatBody.removeChild(floatPanel)
+floatPanel = secondPanel
+floatBody.appendChild(secondPanel)
+floatSync()
+assert.equal(floating.nodes().panel, secondPanel)
+assert.equal(secondPanel.hasAttribute('data-bsg-sp-float'), true)
+assert.equal(secondPanel.hasAttribute('data-bsg-sp-running'), true)
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-x'), '72px')
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-y'), '464px')
+assert.equal((floatPanel.listeners.get('pointerdown') || []).length, 1)
+// Shrinking the viewport reclamps and persists the saved placement instead of
+// leaving the panel outside the visible area until the next drag.
+floatWin.innerWidth = 900
+floatWin.innerHeight = 600
+for (const listener of [...(floatWindowListeners.get('resize') || [])]) listener()
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-x'), '0px')
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-y'), '32px')
+assert.deepEqual(JSON.parse(floatStorage.getItem(SESSION_FLOAT_STORAGE_KEY)), { x: 0, y: 32 })
+floating.dispose()
+assert.equal(secondPanel.hasAttribute('data-bsg-sp-float'), false)
+assert.equal((secondPanel.listeners.get('pointerdown') || []).length, 0)
+assert.equal((secondPanel.listeners.get('pointermove') || []).length, 0)
+assert.equal((floatWindowListeners.get('resize') || []).length, 0)
+
 // Session and overflow indentation are restored exactly on cleanup, including
 // rows that originally carried their own inline indent.
 function fakeStyle(initial = {}) {
@@ -363,8 +1033,8 @@ assert.equal(undoStore.getSnapshot().groups.filter(group => group.name === 'B').
 // requested Chinese brand title in both locales.
 const zhMeta = JSON.parse(readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8')).meta
 const enMeta = JSON.parse(readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8')).meta
-assert.equal(zhMeta.title, '更好的侧边栏')
-assert.equal(enMeta.title, '更好的侧边栏')
+assert.equal(zhMeta.title, 'DSH 界面增强')
+assert.equal(enMeta.title, 'DSH 界面增强')
 assert.match(zhMeta.description, /标题栏/)
 assert.match(enMeta.description, /new-group icon/i)
 assert.doesNotMatch(zhMeta.description, /点击工作区列表底部的/)
