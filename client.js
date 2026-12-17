@@ -989,7 +989,13 @@ window.__ModuleLoader__.load({
         return isProseRoot(root) && parent.closest(STREAM_FINAL_EXCLUDE_SELECTOR) !== null
       }
       const discoverInkRoots = () => {
-        const found = Array.from(doc.querySelectorAll(STREAM_INK_ROOT_SELECTOR))
+        // Eagerly adopt only explicit live streaming roots. Historical
+        // reasoning/command summaries, process titles and other disclosure
+        // rows match the broader ink selectors too; animating all of them on
+        // conversation remount created hundreds/thousands of WAAPI spans and
+        // froze the renderer. Summary roots are adopted lazily by
+        // findInkRoot() the moment their own text actually mutates.
+        const found = Array.from(doc.querySelectorAll('div[data-streaming="true"], span[data-streaming="true"]'))
         return found.filter(isInkRoot)
       }
       const collectEligible = (root, layer) => {
@@ -1421,6 +1427,7 @@ window.__ModuleLoader__.load({
             }
           }
           if (!relevant) continue
+          if (states.size === 0) continue
           const root = findInkRoot(target)
           if (root !== null && root !== undefined) {
             markRoot(root, true)
