@@ -1,6 +1,6 @@
 {
   "name": "@moyuer233/dsh-better-sidebar",
-  "version": "1.1.1",
+  "version": "1.5.1",
   "description": "更好的侧边栏：把工作区收纳进可命名、可折叠的自定义分组；支持拖拽入组/移出、右键重命名、归档或解散，并保留工作区原有全部菜单。",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
@@ -29,6 +29,10 @@
     "icon.svg",
     "README.md"
   ],
+  "scripts": {
+    "test": "node test/client.mjs && node test/apply.mjs",
+    "benchmark": "node test/benchmark.mjs"
+  },
   "engines": {
     "dsh": "^0.3.0-rc.3"
   },

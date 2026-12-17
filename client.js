@@ -64,6 +64,7 @@ window.__ModuleLoader__.load({
       toastMovedGroup: '已移动分组“{name}”',
       toastUndo: '撤销',
       toastUndoFailed: '撤销失败',
+      storageError: '分组更改未能保存到本地，刷新后可能丢失',
       errEmpty: '分组名称不能为空',
       errLong: '分组名称不能超过 {max} 个字符',
       errDuplicate: '已存在名为“{name}”的分组',
@@ -108,6 +109,7 @@ window.__ModuleLoader__.load({
       toastMovedGroup: 'Moved group “{name}”',
       toastUndo: 'Undo',
       toastUndoFailed: 'Could not undo',
+      storageError: 'Group changes could not be saved locally and may be lost after reload',
       errEmpty: 'Group name cannot be empty',
       errLong: 'Group name cannot exceed {max} characters',
       errDuplicate: 'A group named “{name}” already exists',
@@ -205,7 +207,6 @@ window.__ModuleLoader__.load({
           name,
           collapsed: item.collapsed === true,
           archived: item.archived === true,
-          createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now(),
         })
       }
       const assignments = {}
@@ -234,13 +235,132 @@ window.__ModuleLoader__.load({
       if (sourceGroupId === null) return targetGroupId === null ? 'create' : 'join'
       return targetGroupId === null ? 'leave' : 'join'
     }
+    /**
+     * Decide one workspace-row dragover. `keepNativeHostMarker` is true only
+     * while hovering a native same-group reorder target; every other outcome
+     * retargets the host's stale marker to the source so canceling the drag
+     * cannot commit a reorder.
+     */
+    function workspaceDragTargetState(currentDrag, workspaceId, targetGroupId) {
+      if (!currentDrag || !workspaceId || workspaceId === currentDrag.workspaceId) {
+        return { workspaceId: null, action: null, sameGroup: false, keepNativeHostMarker: false }
+      }
+      const action = workspaceDropAction(currentDrag.groupId, targetGroupId)
+      if (action !== null) {
+        return { workspaceId, action, sameGroup: false, keepNativeHostMarker: false }
+      }
+      if (currentDrag.groupId !== null && targetGroupId === currentDrag.groupId) {
+        return { workspaceId: null, action: null, sameGroup: true, keepNativeHostMarker: true }
+      }
+      return { workspaceId: null, action: null, sameGroup: false, keepNativeHostMarker: false }
+    }
+    function buildTreePaths(parentX, startY, children) {
+      if (!Array.isArray(children) || children.length === 0) return []
+      const rounded = value => Math.round(value * 100) / 100
+      const CORNER_RADIUS = 7
+      const paths = []
+      const last = children[children.length - 1]
+      const armEnd = child => child.armEnd > parentX + 0.5 ? child.armEnd : parentX
+      const lastArm = armEnd(last)
+      const lastRadius = Math.min(CORNER_RADIUS, Math.max(0, last.centerY - startY), Math.max(0, lastArm - parentX))
+      let stem = `M ${rounded(parentX)} ${rounded(startY)}`
+      if (last.centerY - lastRadius > startY + 0.01) stem += ` L ${rounded(parentX)} ${rounded(last.centerY - lastRadius)}`
+      if (lastRadius > 0.01) {
+        stem += ` Q ${rounded(parentX)} ${rounded(last.centerY)} ${rounded(parentX + lastRadius)} ${rounded(last.centerY)}`
+      } else if (last.centerY > startY + 0.01) {
+        stem += ` L ${rounded(parentX)} ${rounded(last.centerY)}`
+      }
+      if (lastArm > parentX + lastRadius + 0.01) stem += ` L ${rounded(lastArm)} ${rounded(last.centerY)}`
+      paths.push(stem)
+      for (let index = 0; index < children.length - 1; index++) {
+        const child = children[index]
+        const arm = armEnd(child)
+        if (arm <= parentX + 0.5) continue
+        const radius = Math.min(CORNER_RADIUS, Math.max(0, child.centerY - startY), Math.max(0, arm - parentX))
+        let branch = `M ${rounded(parentX)} ${rounded(child.centerY - radius)}`
+        if (radius > 0.01) branch += ` Q ${rounded(parentX)} ${rounded(child.centerY)} ${rounded(parentX + radius)} ${rounded(child.centerY)}`
+        else branch += ` L ${rounded(parentX)} ${rounded(child.centerY)}`
+        if (arm > parentX + radius + 0.01) branch += ` L ${rounded(arm)} ${rounded(child.centerY)}`
+        paths.push(branch)
+      }
+      return paths
+    }
+    /**
+     * Allocation-free structural equality for consecutive measured layouts.
+     * Replaces JSON.stringify on every animation frame and never allocates a
+     * signature string proportional to the tree size.
+     */
+    function sameLayoutValue(a, b) {
+      if (Object.is(a, b)) return true
+      if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false
+      if (Array.isArray(a) !== Array.isArray(b)) return false
+      if (Array.isArray(a)) {
+        if (a.length !== b.length) return false
+        for (let index = 0; index < a.length; index++) {
+          if (!sameLayoutValue(a[index], b[index])) return false
+        }
+        return true
+      }
+      const aKeys = Object.keys(a)
+      if (aKeys.length !== Object.keys(b).length) return false
+      for (const key of aKeys) {
+        if (!Object.prototype.hasOwnProperty.call(b, key) || !sameLayoutValue(a[key], b[key])) return false
+      }
+      return true
+    }
+    /**
+     * Shape-specialized hot comparison for synchronizeSidebar output. Avoids
+     * recursion, Object.keys and string allocation on the animation frame
+     * path; all fields are primitive values compared with strict equality.
+     */
+    function sameLayoutSnapshot(a, b) {
+      if (a === b) return true
+      if (a === null || b === null || a === undefined || b === undefined) return false
+      if (a.contentLeft !== b.contentLeft || a.contentWidth !== b.contentWidth) return false
+      const ac = a.clip
+      const bc = b.clip
+      if (ac.left !== bc.left || ac.top !== bc.top || ac.width !== bc.width || ac.height !== bc.height) return false
+      const ah = a.headers
+      const bh = b.headers
+      if (ah.length !== bh.length) return false
+      for (let i = 0; i < ah.length; i++) {
+        const x = ah[i]
+        const y = bh[i]
+        if (x.groupId !== y.groupId || x.name !== y.name || x.collapsed !== y.collapsed || x.count !== y.count
+          || x.top !== y.top || x.left !== y.left || x.width !== y.width || x.height !== y.height) return false
+      }
+      const ai = a.hints
+      const bi = b.hints
+      if (ai.length !== bi.length) return false
+      for (let i = 0; i < ai.length; i++) {
+        const x = ai[i]
+        const y = bi[i]
+        if (x.groupId !== y.groupId || x.top !== y.top || x.left !== y.left || x.width !== y.width || x.height !== y.height) return false
+      }
+      const ag = a.guides
+      const bg = b.guides
+      if (ag === undefined || bg === undefined) {
+        if (ag !== bg) return false
+      } else {
+        if (ag.paths.length !== bg.paths.length || ag.dots.length !== bg.dots.length) return false
+        for (let i = 0; i < ag.paths.length; i++) if (ag.paths[i] !== bg.paths[i]) return false
+        for (let i = 0; i < ag.dots.length; i++) {
+          if (ag.dots[i].left !== bg.dots[i].left || ag.dots[i].top !== bg.dots[i].top) return false
+        }
+      }
+      const at = a.toolbar
+      const bt = b.toolbar
+      return at.left === bt.left && at.top === bt.top && at.width === bt.width && at.height === bt.height
+    }
 
     function persistTo(storage, persisted) {
-      if (!storage) return
+      if (!storage) return true
       try {
         storage.setItem(STORAGE_KEY, JSON.stringify(persisted))
+        return true
       } catch (error) {
         console.warn('[bettersidebar-groups] could not save groups:', error)
+        return false
       }
     }
 
@@ -260,10 +380,12 @@ window.__ModuleLoader__.load({
       let persisted = readFrom(storage)
       let editingGroupId = null
       let editingMode = 'rename'
+      let saveFailed = false
       const listeners = new Set()
       const build = () => {
         const next = { groups: persisted.groups, assignments: persisted.assignments, editingGroupId }
         if (editingGroupId !== null) next.editingMode = editingMode
+        if (saveFailed) next.saveError = true
         return next
       }
       let snapshot = build()
@@ -275,7 +397,7 @@ window.__ModuleLoader__.load({
       }
       const commit = (nextPersisted) => {
         persisted = nextPersisted
-        persistTo(storage, persisted)
+        saveFailed = !persistTo(storage, persisted)
         emit()
       }
       const mapGroups = (change) => ({
@@ -293,6 +415,7 @@ window.__ModuleLoader__.load({
           persisted = readFrom(storage)
           editingGroupId = null
           editingMode = 'rename'
+          saveFailed = false
           emit()
         },
         beginRename: (id, mode = 'rename') => {
@@ -333,7 +456,7 @@ window.__ModuleLoader__.load({
             const tail = ` ${suffix++}`
             name = `${sliceChars(base, MAX_NAME_LEN - charLength(tail)).trim()}${tail}`
           }
-          const group = { id, name, collapsed: false, archived: false, createdAt: Date.now() }
+          const group = { id, name, collapsed: false, archived: false }
           const assignments = { ...persisted.assignments }
           if (Array.isArray(initialWorkspaceIds)) {
             for (const workspaceId of initialWorkspaceIds) {
@@ -372,12 +495,6 @@ window.__ModuleLoader__.load({
               ? { ...candidate, collapsed: !candidate.collapsed }
               : candidate),
           })
-          return true
-        },
-        setCollapsed: (id, collapsed) => {
-          const group = persisted.groups.find(candidate => candidate.id === id)
-          if (!group || group.archived || group.collapsed === collapsed) return false
-          commit(mapGroups(candidate => candidate.id === id ? { ...candidate, collapsed } : candidate))
           return true
         },
         moveGroup: (sourceId, targetId, position = 'before') => {
@@ -450,10 +567,17 @@ window.__ModuleLoader__.load({
         },
         restoreDissolved: (undo) => {
           if (!undo || persisted.groups.some(candidate => candidate.id === undo.group.id)) return false
+          if (persisted.groups.some(candidate => nameKey(candidate.name) === nameKey(undo.group.name))) return false
           const groups = [...persisted.groups]
           groups.splice(Math.min(undo.index, groups.length), 0, cloneGroup(undo.group))
           const assignments = { ...persisted.assignments }
-          for (const [workspaceId, groupId] of undo.members) assignments[workspaceId] = groupId
+          for (const [workspaceId] of undo.members) {
+            // Undo must not steal a workspace that was regrouped after the
+            // dissolve. Only still-ungrouped members return to the old group.
+            if (!Object.prototype.hasOwnProperty.call(assignments, workspaceId)) {
+              assignments[workspaceId] = undo.group.id
+            }
+          }
           commit({ ...persisted, groups, assignments })
           return true
         },
@@ -478,6 +602,18 @@ window.__ModuleLoader__.load({
 .bsg-root { pointer-events: none; font-family: inherit; color: var(--dsw-alias-label-primary); }
 .bsg-root *, .bsg-root *::before, .bsg-root *::after { box-sizing: border-box; }
 .bsg-layer { position: fixed; overflow: hidden; pointer-events: none; }
+.bsg-guide-svg {
+  position: absolute; inset: 0; overflow: visible; pointer-events: none;
+  color: var(--dsw-alias-label-tertiary); opacity: .58;
+}
+.bsg-guide-svg path {
+  fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.bsg-guide-dot {
+  position: absolute; width: 4px; height: 4px; transform: translate(-50%, -50%); border-radius: 999px;
+  background: var(--dsw-alias-label-secondary); opacity: .9; pointer-events: none;
+}
 .bsg-header {
   position: absolute; display: flex; align-items: center; gap: var(--dsh-sidebar-label-gap, 6px);
   height: 32px; padding: 0 8px 0 9px;
@@ -653,7 +789,6 @@ window.__ModuleLoader__.load({
 .bsg-toolbtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .bsg-toolbtn:focus-visible { outline: 1.5px solid var(--dsw-alias-brand-primary); outline-offset: -1.5px; }
 .bsg-toolbtn--archive { margin-left: auto; font-variant-numeric: tabular-nums; }
-.bsg-toolbar-spacer { flex: 1; }
 /* Invisible bottom drop zone for moving a grouped workspace out; the only
    visible feedback is the pointer-following "移出分组" label. */
 .bsg-outzone { position: fixed; pointer-events: auto; border-radius: var(--dsw-radius-md, 10px); }
@@ -759,7 +894,10 @@ window.__ModuleLoader__.load({
     const TOOLBAR_H = 34
     const TOOLBAR_BOTTOM_GAP = 7
     const TOOLBAR_RESERVE = 48
-    const GROUP_INDENT = '12px'
+    // One indentation step per tree depth: group -> workspace -> session.
+    // Ungrouped workspaces are roots, so their sessions use one step.
+    const LEVEL_INDENT = '20px'
+    const LEVEL_INDENT_PX = 20
     const SECTION_STYLE_KEYS = [
       'order', 'display', 'marginTop', 'marginBottom', 'height', 'minHeight', 'overflow',
       'visibility', 'opacity', 'pointerEvents', 'paddingTop', 'paddingBottom',
@@ -774,7 +912,7 @@ window.__ModuleLoader__.load({
       }
     }
     function createManaged() {
-      return { sections: new Map(), lists: new Map() }
+      return { sections: new Map(), lists: new Map(), rows: new Map() }
     }
     function rememberSection(managed, element) {
       if (!managed.sections.has(element)) {
@@ -789,20 +927,38 @@ window.__ModuleLoader__.load({
       for (const property of SECTION_STYLE_KEYS) setStyle(element, property, '')
       setIndent(element, original?.indent ?? '')
     }
+    function setRowIndent(managed, element, value) {
+      if (!managed.rows.has(element)) {
+        managed.rows.set(element, { indent: element.style.getPropertyValue('--dsh-workspace-indent') })
+      }
+      if (element.style.getPropertyValue('--dsh-workspace-indent') !== value) {
+        element.style.setProperty('--dsh-workspace-indent', value)
+      }
+    }
+    function resetRowIndent(managed, element) {
+      const original = managed.rows.get(element)
+      if (original === undefined) return
+      setIndent(element, original.indent)
+      managed.rows.delete(element)
+    }
     function resetManaged(managed) {
       for (const element of managed.sections.keys()) resetSectionStyles(element, managed)
       managed.sections.clear()
+      for (const element of [...managed.rows.keys()]) resetRowIndent(managed, element)
       for (const element of managed.lists.keys()) {
         for (const property of ['display', 'flexDirection', 'paddingBottom']) setStyle(element, property, '')
       }
       managed.lists.clear()
     }
-    function resetRemoved(managed, activeSections, activeLists) {
+    function resetRemoved(managed, activeSections, activeLists, activeRows) {
       for (const element of [...managed.sections.keys()]) {
         if (!activeSections.has(element)) {
           resetSectionStyles(element, managed)
           managed.sections.delete(element)
         }
+      }
+      for (const element of [...managed.rows.keys()]) {
+        if (!activeRows.has(element)) resetRowIndent(managed, element)
       }
       for (const element of [...managed.lists.keys()]) {
         if (!activeLists.has(element)) {
@@ -810,6 +966,20 @@ window.__ModuleLoader__.load({
           managed.lists.delete(element)
         }
       }
+    }
+    function directSessionRows(sectionElement) {
+      return [...sectionElement.querySelectorAll('[data-row-key^="session:"]')].filter((row) => {
+        let parent = row.parentElement
+        while (parent !== null && parent !== sectionElement) {
+          if (parent.getAttribute('role') === 'group') return false
+          parent = parent.parentElement
+        }
+        return parent === sectionElement
+      })
+    }
+    function directOverflowButtons(sectionElement) {
+      return [...sectionElement.querySelectorAll('[data-row-key^="overflow:"]')]
+        .filter(button => button.closest('[role="group"]') === null)
     }
     function collectSections(list) {
       const sections = []
@@ -850,19 +1020,19 @@ window.__ModuleLoader__.load({
         return null
       }
       const list = listArea.querySelector('[role="tree"]')
-      if (!list) {
+      if (!list || [...list.classList].some(name => name.includes('searchTree'))) {
         resetManaged(managed)
         return null
       }
       const sections = collectSections(list)
-      if (sections.length === 0) {
-        resetManaged(managed)
-        return null
-      }
 
       const activeSections = new Set(sections.map(section => section.el))
       const activeLists = new Set([list])
-      resetRemoved(managed, activeSections, activeLists)
+      const activeRows = new Set()
+      for (const section of sections) {
+        for (const row of section.el.querySelectorAll('[data-row-key^="session:"], [data-row-key^="overflow:"]')) activeRows.add(row)
+      }
+      resetRemoved(managed, activeSections, activeLists, activeRows)
       for (const section of sections) rememberSection(managed, section.el)
       if (!managed.lists.has(list)) managed.lists.set(list, {})
 
@@ -878,13 +1048,14 @@ window.__ModuleLoader__.load({
         else ungrouped.push(section)
       }
       const groupById = new Map(activeGroups.map(group => [group.id, group]))
-      const hasAssignedMember = (groupId) => {
-        for (const [workspaceId, assigned] of Object.entries(state.assignments)) {
-          if (assigned !== groupId) continue
-          if (!phaseReady || knownWorkspaces.has(workspaceId)) return true
-        }
-        return false
+      // One O(assignments) pass instead of rescanning every assignment for
+      // each empty group (O(groups × assignments)).
+      const assignedCounts = new Map()
+      for (const [workspaceId, assigned] of Object.entries(state.assignments)) {
+        if (phaseReady && !knownWorkspaces.has(workspaceId)) continue
+        assignedCounts.set(assigned, (assignedCounts.get(assigned) || 0) + 1)
       }
+      const hasAssignedMember = groupId => (assignedCounts.get(groupId) || 0) > 0
 
       const groupData = activeGroups.map(group => ({ group, members: membersByGroup.get(group.id) }))
       const rank = new Map()
@@ -953,10 +1124,20 @@ window.__ModuleLoader__.load({
           height: '', minHeight: '', overflow: '', visibility: '', opacity: '',
           pointerEvents: '', paddingTop: '', paddingBottom: '',
         })
+        for (const row of [...directSessionRows(section.el), ...directOverflowButtons(section.el)]) resetRowIndent(managed, row)
       }
-      for (const section of ungrouped) setIndent(section.el, managed.sections.get(section.el).indent)
+      for (const section of ungrouped) {
+        const baseIndent = managed.sections.get(section.el).indent || '0px'
+        setIndent(section.el, managed.sections.get(section.el).indent)
+        for (const row of [...directSessionRows(section.el), ...directOverflowButtons(section.el)]) {
+          setRowIndent(managed, row, `calc(${baseIndent} + ${LEVEL_INDENT})`)
+        }
+      }
       for (const [section, info] of memberInfo) {
-        setIndent(section.el, GROUP_INDENT)
+        setIndent(section.el, LEVEL_INDENT)
+        for (const row of [...directSessionRows(section.el), ...directOverflowButtons(section.el)]) {
+          setRowIndent(managed, row, `calc(${LEVEL_INDENT} + ${LEVEL_INDENT})`)
+        }
         if (!info.group.collapsed) continue
         if (!info.first) {
           desired.get(section.el).display = 'none'
@@ -1043,6 +1224,83 @@ window.__ModuleLoader__.load({
           y += item.bandH
         }
       }
+      // Tree guides: one SVG layer with smooth rounded ├── / └── branches.
+      // Drawing every connector as a single stroked path keeps the stem, the
+      // branch join and the last-child corner on exactly the same axis with no
+      // CSS border seams, hard right-angle joins or half-pixel drift.
+      const paths = []
+      const dots = []
+      const headerByGroup = new Map(headers.map(header => [header.groupId, header]))
+      const visibleRect = (element) => {
+        const rect = element.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0 ? rect : null
+      }
+      const iconRectOf = (row) => {
+        for (const icon of row.querySelectorAll('svg')) {
+          const rect = icon.getBoundingClientRect()
+          if (rect.width > 0 && rect.height > 0) return rect
+        }
+        return null
+      }
+      const drawBranches = (parentX, startY, children) => {
+        paths.push(...buildTreePaths(parentX, startY, children))
+      }
+      // Group root -> immediate workspace children.
+      for (const data of groupData) {
+        const { group, members } = data
+        if (group.collapsed || members.length === 0) continue
+        const header = headerByGroup.get(group.id)
+        if (!header) continue
+        const children = []
+        for (const section of members) {
+          if (visibleRect(section.el) === null) continue
+          const workspaceRect = visibleRect(section.header)
+          const icon = iconRectOf(section.header)
+          if (workspaceRect === null || icon === null) continue
+          children.push({
+            centerY: workspaceRect.top + workspaceRect.height / 2 - clip.top,
+            armEnd: icon.left - clip.left - ROW_GAP,
+          })
+        }
+        drawBranches(header.left + 20, header.top + 23 + ROW_GAP, children)
+      }
+      // Workspace -> immediate session children. The native live-status ring
+      // (when present) replaces the leaf dot and animates in the same column.
+      for (const section of [...groupData.flatMap(data => data.members), ...ungrouped]) {
+        if (visibleRect(section.el) === null) continue
+        const icon = iconRectOf(section.header)
+        if (icon === null) continue
+        const parentX = icon.left + icon.width / 2 - clip.left
+        const startY = icon.bottom - clip.top + ROW_GAP
+        const children = []
+        for (const row of directSessionRows(section.el)) {
+          const rect = visibleRect(row)
+          if (rect === null) continue
+          const centerY = rect.top + rect.height / 2 - clip.top
+          const status = row.querySelector('[data-state]')
+          let statusRect = status === null ? null : visibleRect(status)
+          if (statusRect !== null) statusRect = status.getBoundingClientRect()
+          const idleX = parentX + LEVEL_INDENT_PX
+          // Idle host rows can still contain another plugin's leading-slot
+          // occupant. Treat any visible leading content as the leaf endpoint
+          // instead of drawing our dot on top of it.
+          let leadingRect = null
+          if (statusRect === null) {
+            const slot = row.firstElementChild
+            if (slot !== null && slot.children.length > 0) {
+              for (const child of slot.children) {
+                const candidate = visibleRect(child)
+                if (candidate !== null) { leadingRect = candidate; break }
+              }
+            }
+          }
+          const endpoint = statusRect ?? leadingRect
+          const leftEdge = endpoint !== null ? endpoint.left - clip.left : idleX - 2
+          if (endpoint === null) dots.push({ left: idleX, top: centerY })
+          children.push({ centerY, armEnd: leftEdge - ROW_GAP })
+        }
+        drawBranches(parentX, startY, children)
+      }
       const toolbar = {
         left: listRect.left,
         top: clip.bottom - TOOLBAR_BOTTOM_GAP - TOOLBAR_H,
@@ -1055,6 +1313,7 @@ window.__ModuleLoader__.load({
         contentWidth: width,
         headers,
         hints,
+        guides: { paths, dots },
         toolbar,
       }
     }
@@ -1113,6 +1372,7 @@ window.__ModuleLoader__.load({
         const onKeyDown = (event) => {
           if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
           if (event.key === 'Escape' && !event.shiftKey) {
+            if (event.isComposing || composingRef.current || event.keyCode === 229) return
             event.preventDefault()
             if (!event.repeat) closeRef.current()
             return
@@ -1209,13 +1469,15 @@ window.__ModuleLoader__.load({
         const [archivedOpen, setArchivedOpen] = useState(false)
         const [drag, setDrag] = useState(null)
         const [groupDrag, setGroupDrag] = useState(null)
-        const [announcement, setAnnouncement] = useState('')
-        const rootRef = useRef(null)
+        const [announcement, setAnnouncement] = useState({ text: '', nonce: 0 })
+        const storageErrorNotifiedRef = useRef(false)
+        const announcementSeqRef = useRef(0)
         const archiveButtonRef = useRef(null)
         const popoverRef = useRef(null)
         const managedRef = useRef(null)
         if (managedRef.current === null) managedRef.current = createManaged()
-        const lastSignatureRef = useRef('null')
+        const lastLayoutRef = useRef(null)
+        const knownCacheRef = useRef({ items: null, known: null })
         const computeRef = useRef(() => {})
         const kickRef = useRef(() => {})
         const dragRef = useRef(null)
@@ -1227,6 +1489,8 @@ window.__ModuleLoader__.load({
         const headerLabelsRef = useRef({ label: '', title: '' })
         const pointerRef = useRef({ x: 0, y: 0 })
         const createLabelRef = useRef(null)
+        const labelSizeRef = useRef(null)
+        const labelFrameRef = useRef(0)
         const acceptWorkspaceDropRef = useRef(() => {})
         const acceptGroupDropRef = useRef(() => {})
         headerLabelsRef.current = { label: t('newGroup'), title: t('newGroup') }
@@ -1243,29 +1507,73 @@ window.__ModuleLoader__.load({
           () => state.groups.filter(group => group.archived),
           [state.groups],
         )
+        const announce = useCallback((message) => {
+          announcementSeqRef.current += 1
+          setAnnouncement({ text: message, nonce: announcementSeqRef.current })
+        }, [])
+
+        useEffect(() => {
+          if (!state.saveError) {
+            storageErrorNotifiedRef.current = false
+            return
+          }
+          announce(t('storageError'))
+          if (!storageErrorNotifiedRef.current) {
+            storageErrorNotifiedRef.current = true
+            ctx.contextMenus.notify(t('storageError'), false)
+          }
+        }, [state.saveError, ctx, t, announce])
 
         const positionCreateLabel = (label) => {
           if (!label) return
           const { x, y } = pointerRef.current
-          const width = label.offsetWidth || 66
-          const height = label.offsetHeight || 24
+          let size = labelSizeRef.current
+          if (size === null || size.element !== label) {
+            size = { element: label, width: label.offsetWidth || 66, height: label.offsetHeight || 24 }
+            labelSizeRef.current = size
+          }
+          const width = size.width
+          const height = size.height
           let left = x + 14
           let top = y + 18
           if (left + width > window.innerWidth - 8) left = x - width - 10
           if (top + height > window.innerHeight - 8) top = y - height - 12
           label.style.transform = `translate3d(${left}px, ${top}px, 0)`
         }
+        const scheduleCreateLabel = () => {
+          if (labelFrameRef.current !== 0) return
+          labelFrameRef.current = requestAnimationFrame(() => {
+            labelFrameRef.current = 0
+            positionCreateLabel(createLabelRef.current)
+          })
+        }
+        const handleOverlayWheel = useCallback((event) => {
+          if (event.ctrlKey) return
+          const target = event.target
+          if (target instanceof Element && target.closest('.bsg-popover') !== null) return
+          const area = document.querySelector('[data-sidebar-list-area]')
+          if (!(area instanceof HTMLElement)) return
+          const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1
+          const dx = event.deltaX * factor
+          const dy = event.deltaY * factor
+          if (dx === 0 && dy === 0) return
+          area.scrollLeft += dx
+          area.scrollTop += dy
+        }, [])
 
         const compute = useCallback(() => {
           const snapshot = store.getSnapshot()
           const ws = workspaces.list.getSnapshot()
-          const known = new Set(ws.items.map(item => item.workspaceId))
-          const next = synchronizeSidebar(snapshot, known, ws.phase === 'ready', managedRef.current)
-          const signature = JSON.stringify(next)
-          if (signature !== lastSignatureRef.current) {
-            lastSignatureRef.current = signature
-            setLayout(next)
+          let known = knownCacheRef.current.known
+          if (knownCacheRef.current.items !== ws.items || known === null) {
+            known = new Set(ws.items.map(item => item.workspaceId))
+            knownCacheRef.current = { items: ws.items, known }
           }
+          const next = synchronizeSidebar(snapshot, known, ws.phase === 'ready', managedRef.current)
+          if (sameLayoutSnapshot(next, lastLayoutRef.current)) return false
+          lastLayoutRef.current = next
+          setLayout(next)
+          return true
         }, [store, workspaces])
         computeRef.current = compute
 
@@ -1292,6 +1600,7 @@ window.__ModuleLoader__.load({
         useEffect(() => {
           let raf = 0
           let settleUntil = 0
+          let stableFrames = 0
           let disposed = false
           let observedListArea = null
           let areaObserver = null
@@ -1299,12 +1608,17 @@ window.__ModuleLoader__.load({
           const tick = () => {
             raf = 0
             if (disposed) return
-            computeRef.current()
-            if (performance.now() < settleUntil) raf = requestAnimationFrame(tick)
+            const changed = computeRef.current()
+            stableFrames = changed ? 0 : stableFrames + 1
+            // Follow real layout transitions frame-by-frame, but stop the burst
+            // after two identical frames instead of burning rAF for the whole
+            // settle window (previously up to 1.2s after a drag began).
+            if (performance.now() < settleUntil && stableFrames < 2) raf = requestAnimationFrame(tick)
           }
           const kick = (ms = 320) => {
             if (disposed) return
             settleUntil = Math.max(settleUntil, performance.now() + ms)
+            stableFrames = 0
             if (raf === 0) raf = requestAnimationFrame(tick)
           }
           kickRef.current = kick
@@ -1350,11 +1664,13 @@ window.__ModuleLoader__.load({
             const actions = header.querySelector('[class*="_headerActions"]')
             if (!actions) {
               if (headerButton?.isConnected) headerButton.remove()
+              if (headerActions?.isConnected) headerActions.style.removeProperty('max-width')
               headerActions = null
               return
             }
             if (actions !== headerActions) {
               if (headerButton?.isConnected) headerButton.remove()
+              if (headerActions?.isConnected) headerActions.style.removeProperty('max-width')
               headerActions = actions
               headerButton = createHeaderButton()
               headerButtonRef.current = headerButton
@@ -1426,7 +1742,8 @@ window.__ModuleLoader__.load({
             document.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', onScroll)
             resetManaged(managedRef.current)
-            lastSignatureRef.current = 'null'
+            lastLayoutRef.current = null
+            knownCacheRef.current = { items: null, known: null }
           }
         }, [])
 
@@ -1446,11 +1763,15 @@ window.__ModuleLoader__.load({
           // stale hover unless we first point the marker back at the source,
           // where committing a move is a no-op. Then its own dragend clears
           // the state (and marker) normally.
+          let neutralizingHost = false
+          let hostMarkerNeutralized = false
           const neutralizeHostDrag = () => {
+            if (neutralizingHost) return
             const source = dragSourceRowRef.current
             if (!(source instanceof HTMLElement) || !source.isConnected) return
             const rect = source.getBoundingClientRect()
             if (rect.width <= 0 || rect.height <= 0) return
+            neutralizingHost = true
             try {
               if (typeof DragEvent !== 'function' || typeof DataTransfer !== 'function') return
               const transfer = new DataTransfer()
@@ -1461,9 +1782,15 @@ window.__ModuleLoader__.load({
                 clientY: rect.top + 1,
                 dataTransfer: transfer,
               }))
+              hostMarkerNeutralized = true
             } catch (error) {
               console.warn('[bettersidebar-groups] could not reset host drag marker:', error)
+            } finally {
+              neutralizingHost = false
             }
+          }
+          const ensureHostNeutralized = () => {
+            if (!hostMarkerNeutralized) neutralizeHostDrag()
           }
           neutralizeHostRef.current = neutralizeHostDrag
           const onDragStart = (event) => {
@@ -1488,7 +1815,7 @@ window.__ModuleLoader__.load({
               return
             }
             const row = target.closest('[data-row-key^="workspace:"]')
-            if (row === null) return
+            if (row === null || row.closest('[role="group"]') !== null) return
             const area = row.closest('[data-sidebar-list-area]')
             if (area === null) return
             const workspaceId = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
@@ -1497,6 +1824,7 @@ window.__ModuleLoader__.load({
             const group = groupOfWorkspace(current, workspaceId)
             const groupId = group && !group.archived ? group.id : null
             dragSourceRowRef.current = row
+            hostMarkerNeutralized = false
             pointerRef.current = { x: event.clientX, y: event.clientY }
             dragRef.current = {
               workspaceId, groupId,
@@ -1514,7 +1842,7 @@ window.__ModuleLoader__.load({
               event.stopPropagation()
               pointerRef.current.x = event.clientX
               pointerRef.current.y = event.clientY
-              positionCreateLabel(createLabelRef.current)
+              scheduleCreateLabel()
               let overGroupId = null
               let overPosition = null
               const target = event.target
@@ -1543,7 +1871,7 @@ window.__ModuleLoader__.load({
             if (currentDrag === null) return
             pointerRef.current.x = event.clientX
             pointerRef.current.y = event.clientY
-            positionCreateLabel(createLabelRef.current)
+            scheduleCreateLabel()
             const target = event.target
             if (!(target instanceof Element)) return
             let nextWorkspaceId = null
@@ -1554,23 +1882,21 @@ window.__ModuleLoader__.load({
               const row = target.closest('[data-row-key^="workspace:"]')
               if (row !== null) {
                 const workspaceId = (row.getAttribute('data-row-key') || '').slice('workspace:'.length)
-                if (workspaceId && workspaceId !== currentDrag.workspaceId) {
+                if (workspaceId) {
                   const targetGroup = groupOfWorkspace(store.getSnapshot(), workspaceId)
                   const targetGroupId = targetGroup && !targetGroup.archived ? targetGroup.id : null
-                  const action = workspaceDropAction(currentDrag.groupId, targetGroupId)
-                  if (action !== null) {
-                    nextWorkspaceId = workspaceId
-                    nextAction = action
-                  } else if (currentDrag.groupId !== null && targetGroupId === currentDrag.groupId) {
-                    nextSameGroup = true
-                  }
+                  const decision = workspaceDragTargetState(currentDrag, workspaceId, targetGroupId)
+                  nextWorkspaceId = decision.workspaceId
+                  nextAction = decision.action
+                  nextSameGroup = decision.sameGroup
                 }
               }
-            } else if (currentDrag.overGroupId === null && !currentDrag.overOut) {
-              // Entering the overlay from a host row: retarget its marker to
-              // the source before the overlay accepts the drop.
-              neutralizeHostDrag()
             }
+            // Keep the host's stale insertion marker retargeted to the source
+            // unless the pointer is currently on a native same-group reorder
+            // target. This also covers canceling a drag over blank space.
+            if (nextSameGroup) hostMarkerNeutralized = false
+            else ensureHostNeutralized()
             if (nextWorkspaceId !== null) {
               // Claim this dragover/drop so the host does not also paint its
               // reorder insertion marker under the "new group" cursor label.
@@ -1607,7 +1933,11 @@ window.__ModuleLoader__.load({
               return
             }
             const currentDrag = dragRef.current
-            if (currentDrag === null || !currentDrag.overWorkspaceId) return
+            if (currentDrag === null) return
+            if (!currentDrag.overWorkspaceId) {
+              ensureHostNeutralized()
+              return
+            }
             event.preventDefault()
             event.stopPropagation()
             acceptWorkspaceDropRef.current(event)
@@ -1635,6 +1965,10 @@ window.__ModuleLoader__.load({
             document.removeEventListener('dragover', onDragOver, true)
             document.removeEventListener('drop', onDrop, true)
             document.removeEventListener('dragend', onDragEnd, true)
+            if (labelFrameRef.current !== 0) {
+              cancelAnimationFrame(labelFrameRef.current)
+              labelFrameRef.current = 0
+            }
           }
         }, [store])
 
@@ -1702,10 +2036,10 @@ window.__ModuleLoader__.load({
           neutralizeHostRef.current()
           const moved = store.moveWorkspaceToGroup(workspaceId, groupId)
           if (moved) {
-            setAnnouncement(text(t, 'dropToMoveIn', { name: group.name }))
+            announce(text(t, 'toastMovedInto', { name: group.name }))
             kickRef.current(460)
           }
-        }, [store, t])
+        }, [store, t, announce])
 
         const handleGroupDragOver = useCallback((event, groupId) => {
           const currentDrag = dragRef.current
@@ -1772,10 +2106,10 @@ window.__ModuleLoader__.load({
           neutralizeHostRef.current()
           const moved = store.moveWorkspaceOut(workspaceId)
           if (moved) {
-            setAnnouncement(t('toastMovedOut'))
+            announce(t('toastMovedOut'))
             kickRef.current(460)
           }
-        }, [store, t])
+        }, [store, t, announce])
 
         const acceptWorkspaceDrop = useCallback((event) => {
           const currentDrag = dragRef.current
@@ -1801,16 +2135,16 @@ window.__ModuleLoader__.load({
           if (action === 'create') {
             const groupId = store.createGroup(t('defaultGroupName'), [workspaceId, targetWorkspaceId])
             const created = store.getSnapshot().groups.find(group => group.id === groupId)
-            if (created) setAnnouncement(text(t, 'toastCreatedGroup', { name: created.name }))
+            if (created) announce(text(t, 'toastCreatedGroup', { name: created.name }))
           } else if (action === 'leave') {
-            if (store.moveWorkspaceOut(workspaceId)) setAnnouncement(t('toastMovedOut'))
+            if (store.moveWorkspaceOut(workspaceId)) announce(t('toastMovedOut'))
           } else {
             const moved = store.moveWorkspaceToGroup(workspaceId, targetGroupId)
             const group = moved ? store.getSnapshot().groups.find(item => item.id === targetGroupId) : null
-            if (group) setAnnouncement(text(t, 'toastMovedInto', { name: group.name }))
+            if (group) announce(text(t, 'toastMovedInto', { name: group.name }))
           }
           kickRef.current(480)
-        }, [store, t, workspaces])
+        }, [store, t, workspaces, announce])
 
         const acceptGroupDrop = useCallback((groupId, targetGroupId, position) => {
           const snapshot = stateRef.current
@@ -1819,10 +2153,10 @@ window.__ModuleLoader__.load({
           if (!group || !target || group.id === target.id) return
           const moved = store.moveGroup(groupId, targetGroupId, position)
           if (moved) {
-            setAnnouncement(text(t, 'toastMovedGroup', { name: group.name }))
+            announce(text(t, 'toastMovedGroup', { name: group.name }))
             kickRef.current(460)
           }
-        }, [store, t])
+        }, [store, t, announce])
 
         const restoreGroup = useCallback((groupId) => {
           const group = store.unarchiveGroup(groupId)
@@ -1865,13 +2199,14 @@ window.__ModuleLoader__.load({
 
         return h(React.Fragment, null,
           h('style', { key: 'style' }, CSS_TEXT),
-          h('div', { key: 'root', ref: rootRef, className: 'bsg-root', style: { position: 'fixed', inset: 0, zIndex: renamingGroup ? 1000 : 5, pointerEvents: 'none' } },
-            h('div', { className: 'bsg-sr', 'aria-live': 'polite', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } }, announcement),
+          h('div', { key: 'root', className: 'bsg-root', onWheel: handleOverlayWheel, style: { position: 'fixed', inset: 0, zIndex: renamingGroup ? 1000 : 5, pointerEvents: 'none' } },
+            h('div', { key: `announcement:${announcement.nonce}`, className: 'bsg-sr', 'aria-live': 'polite', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } }, announcement.text),
             (showDragLabel || draggingGroup)
               ? h('div', {
                 key: 'create-label',
                 ref: (element) => {
                   createLabelRef.current = element
+                  labelSizeRef.current = null
                   if (element) positionCreateLabel(element)
                 },
                 className: 'bsg-create-label',
@@ -1886,6 +2221,22 @@ window.__ModuleLoader__.load({
                 width: layout.clip.width, height: layout.clip.height,
               },
             },
+            (layout.guides?.paths?.length ?? 0) > 0
+              ? h('svg', {
+                key: 'guide-paths',
+                className: 'bsg-guide-svg',
+                width: layout.clip.width,
+                height: layout.clip.height,
+                viewBox: `0 0 ${layout.clip.width} ${layout.clip.height}`,
+                'aria-hidden': true,
+              }, layout.guides.paths.map((d, index) => h('path', { key: index, d })))
+              : null,
+            (layout.guides?.dots ?? []).map((dot, index) => h('div', {
+              key: `guide-dot:${index}`,
+              className: 'bsg-guide-dot',
+              'aria-hidden': true,
+              style: { left: dot.left, top: dot.top },
+            })),
             layout.hints.map(hint => {
               const currentDrag = drag
               const canDrop = currentDrag !== null && currentDrag.groupId !== hint.groupId
@@ -2013,6 +2364,16 @@ window.__ModuleLoader__.load({
               archivedGroups.map(group => h('div', {
                 key: group.id,
                 className: 'bsg-archived-row',
+                tabIndex: 0,
+                'aria-haspopup': 'menu',
+                onKeyDown: (event) => {
+                  if (event.target !== event.currentTarget) return
+                  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                    event.preventDefault()
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    openGroupMenu(group.id, { x: rect.left + 28, y: rect.bottom - 2 })
+                  }
+                },
                 onContextMenu: (event) => {
                   event.preventDefault()
                   event.stopPropagation()
@@ -2040,7 +2401,7 @@ window.__ModuleLoader__.load({
                   kickRef.current(140)
                 },
                 onRenamed: (name) => {
-                  setAnnouncement(name)
+                  announce(name)
                   kickRef.current(160)
                 },
               })
@@ -2200,6 +2561,16 @@ window.__ModuleLoader__.load({
         createGroupStore,
         groupOfWorkspace,
         workspaceDropAction,
+        workspaceDragTargetState,
+        buildTreePaths,
+        sameLayoutValue,
+        sameLayoutSnapshot,
+        synchronizeSidebar,
+        createManaged,
+        setRowIndent,
+        resetRowIndent,
+        resetManaged,
+        directOverflowButtons,
         text,
         zh,
         en,

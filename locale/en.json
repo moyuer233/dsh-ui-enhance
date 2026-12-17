@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "更好的侧边栏",
-    "description": "Fold workspace rows into named, collapsible groups. Create a group from the button at the bottom of the workspace list, drag workspaces onto a group header to file them, or drag them onto the “Move out of group” bar to release them. Right-click a group to rename it, archive it, or dissolve it; right-click a workspace to move it between groups while keeping every built-in workspace action. Group membership is stored locally in this app's browser storage."
+    "description": "Fold workspace rows into named, collapsible, reorderable groups. Use the new-group icon in the workspace header to open the “New group” dialog. Drag a workspace onto a group header to move it in, or onto an ungrouped workspace or the hidden bottom drop zone to move it out; cursor-following labels show the pending action. Right-click a group to rename, archive, or dissolve it, or right-click a workspace to move it between groups while keeping every built-in workspace action. Rounded tree branches, leaf dots, and live spinning rings show hierarchy and running sessions. Group membership is stored locally in this app's browser storage."
   }
 }
