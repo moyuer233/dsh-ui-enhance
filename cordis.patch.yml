@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-better-sidebar
+      name: dsh-better-sidebar
+      config: {}

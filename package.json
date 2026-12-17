@@ -1,0 +1,47 @@
+{
+  "name": "dsh-better-sidebar",
+  "version": "1.0.12",
+  "private": true,
+  "description": "更好的侧边栏：把工作区收纳进可命名、可折叠的自定义分组；支持拖拽入组/移出、右键重命名、归档或解散，并保留工作区原有全部菜单。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moyuer233/dsh-better-sidebar.git"
+  },
+  "homepage": "https://github.com/moyuer233/dsh-better-sidebar#readme",
+  "bugs": {
+    "url": "https://github.com/moyuer233/dsh-better-sidebar/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# Local memory data (private, not recoverable if deleted)
+.dsh-meow/
+
+# Workspace scratch used while building the plugin
+.tools/
+
+# Dependencies and packed output
+node_modules/
+*.tgz
+
+# Local backups
+_backup_*/
+
+# Local agent instructions and workspace-private state
+AGENTS.md
+AGENTS.local.md
+.dsh/
