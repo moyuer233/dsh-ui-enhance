@@ -61,12 +61,12 @@
 
 <table>
   <tr>
-    <td align="center"><img src=".tools/shots/header.png" width="360" alt="分组标题与工具栏" /><br />分组标题、工具栏与树形工作区</td>
-    <td align="center"><img src=".tools/shots/rail_after_fix.png" width="360" alt="可折叠图标栏" /><br />68px 可折叠图标栏</td>
+    <td align="center"><img src="docs/assets/sidebar-groups.png" width="360" alt="分组标题与工具栏" /><br />工作区分组：树形连接线与会话层级</td>
+    <td align="center"><img src="docs/assets/collapsed-rail.png" width="360" alt="可折叠图标栏" /><br />68px 可折叠图标栏与一键返回对话</td>
   </tr>
   <tr>
-    <td align="center"><img src=".tools/shots/group_drag_mid.png" width="360" alt="拖动分组" /><br />拖动分组与主题色插入线</td>
-    <td align="center"><img src=".tools/shots/float_glow2.png" width="360" alt="悬浮会话面板" /><br />悬浮会话面板与运行扫光</td>
+    <td align="center"><img src="docs/assets/group-drag.png" width="360" alt="拖动分组" /><br />拖动分组与主题色插入线</td>
+    <td align="center"><img src="docs/assets/floating-session-panel.png" width="360" alt="悬浮会话面板" /><br />悬浮会话面板与运行扫光</td>
   </tr>
 </table>
 
