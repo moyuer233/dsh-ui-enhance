@@ -220,32 +220,15 @@ window.__ModuleLoader__.load({
       return columns.replace(new RegExp(`^\\s*${SIDEBAR_RAIL_WIDTH}px(?=\\s)`), '0px')
     }
     /**
-     * Run a main-view change inside a browser View Transition. While active,
-     * the host's main content element is painted in its own snapshot layer so
-     * the conversation/plugin page itself enters and leaves, not just a global
-     * veil. The native click/state update is never intercepted or replayed.
+     * Run a main-view update synchronously. The previous snapshot-based View
+     * Transition captured the conversation before the host finished restoring
+     * its scroll/end-reserve geometry, briefly showing the transcript about a
+     * composer-height too high. Never freeze the changing conversation layout
+     * in a top-layer snapshot; the host owns positioning and scrolling.
      */
-    function startPageTransition(win, update) {
-      const doc = win.document
-      const reduced = typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (typeof doc?.startViewTransition !== 'function' || reduced) {
-        update?.()
-        return null
-      }
-      const html = doc.documentElement
-      html?.setAttribute('data-bsg-page-motion', '')
-      const clear = () => html?.removeAttribute('data-bsg-page-motion')
-      let transition
-      try {
-        transition = doc.startViewTransition(() => { update?.() })
-      } catch {
-        clear()
-        update?.()
-        return null
-      }
-      Promise.resolve(transition.finished).then(clear, clear)
-      win.setTimeout?.(clear, 1600)
-      return transition
+    function startPageTransition(_win, update) {
+      update?.()
+      return null
     }
     /** Pick the edge nearest the trigger: popup below → grows down from top;
      * popup above → grows up from bottom; side placements mirror that. */
@@ -367,7 +350,7 @@ window.__ModuleLoader__.load({
         dispose: () => {
           disposed = true
           observer.disconnect()
-          decorated.clear()
+          for (const el of [...decorated]) clearMark(el)
           doc.removeEventListener('pointermove', onPointer, true)
           doc.removeEventListener('pointerdown', onPointer, true)
           doc.removeEventListener('click', onClick, true)
@@ -475,7 +458,7 @@ window.__ModuleLoader__.load({
       const start = () => {
         if (disposed) return
         if (discover()) sync()
-        else if (attempts++ < 60) retryRaf = win.requestAnimationFrame(start)
+        else if (attempts++ < 600) retryRaf = win.requestAnimationFrame(start)
       }
       if (typeof doc.createElement === 'function') {
         const label = options.returnLabel || '返回对话'
@@ -650,6 +633,7 @@ window.__ModuleLoader__.load({
         if (panel === null) return
         const toggle = doc.querySelector('[data-session-panel-toggle]')
         if (toggle !== runningToggle) {
+          if (runningToggle !== null) observer?.unobserve?.(runningToggle)
           runningToggle = toggle
           if (toggle !== null) observer?.observe(toggle, { attributes: true, attributeFilter: ['data-running'] })
         }
@@ -708,6 +692,8 @@ window.__ModuleLoader__.load({
         if (disposed || !motionAllowed()) return
         for (const el of doc.querySelectorAll(SELECTOR)) {
           if (el.hasAttribute('data-bsg-sp-float') || el.hasAttribute('data-bsg-sp-dragging') || el.hasAttribute('data-bsg-exiting')) continue
+          // Never clone forms or credential surfaces into transient ghosts.
+          if (el.querySelector('input, textarea, select, [contenteditable="true"], [data-secret], [data-secret-mask]') !== null) continue
           const rect = el.getBoundingClientRect()
           if (rect.width < 1 || rect.height < 1) continue
           const style = typeof win.getComputedStyle === 'function' ? win.getComputedStyle(el) : null
@@ -754,9 +740,12 @@ window.__ModuleLoader__.load({
       doc.addEventListener('keydown', onKeyDown, true)
       observer = new win.MutationObserver(() => {
         for (const [el, snap] of pending) {
-          if (el.isConnected) continue
-          pending.delete(el)
-          if (!disposed) spawn(el, snap)
+          if (!el.isConnected) {
+            pending.delete(el)
+            if (!disposed) spawn(el, snap)
+          } else if (el.getBoundingClientRect().width < 1 || el.getBoundingClientRect().height < 1) {
+            pending.delete(el)
+          }
         }
       })
       observer.observe(doc.body, { childList: true, subtree: true })
@@ -830,6 +819,7 @@ window.__ModuleLoader__.load({
         dispose: () => {
           disposed = true
           observer.disconnect()
+          panel?.querySelectorAll?.('[data-bsg-settings-reveal]').forEach(node => node.removeAttribute('data-bsg-settings-reveal'))
           if (frame !== 0) {
             if (win.cancelAnimationFrame) win.cancelAnimationFrame(frame)
             else win.clearTimeout?.(frame)
@@ -1129,12 +1119,22 @@ window.__ModuleLoader__.load({
         let scaleX = 1
         let scaleY = 1
         if (style.transform && style.transform !== 'none') {
-          const matrix = /^matrix\(([^)]+)\)$/.exec(style.transform)
-          if (matrix !== null) {
-            const parts = matrix[1].split(',')
-            scaleX = Math.abs(Number(parts[0])) || 1
-            scaleY = Math.abs(Number(parts[3])) || 1
-          }
+          try {
+            const matrix = typeof win.DOMMatrixReadOnly === 'function'
+              ? new win.DOMMatrixReadOnly(style.transform)
+              : null
+            if (matrix !== null) {
+              scaleX = Math.hypot(matrix.a, matrix.b) || 1
+              scaleY = Math.hypot(matrix.c, matrix.d) || 1
+            }
+          } catch { /* unsupported transform syntax: keep unscaled */ }
+        }
+        if (style.scale && style.scale !== 'none') {
+          const parts = style.scale.trim().split(/\s+/)
+          const sx = Math.abs(Number.parseFloat(parts[0])) || 1
+          const sy = parts.length > 1 ? (Math.abs(Number.parseFloat(parts[1])) || 1) : sx
+          scaleX *= sx
+          scaleY *= sy
         }
         return {
           rect, scaleX, scaleY,
@@ -1285,11 +1285,12 @@ window.__ModuleLoader__.load({
           if (baseCss === undefined) { baseCss = readStyleCss(parent); styleCache.set(parent, baseCss) }
           const clip = inkClipFor(textNode, state)
           const measure = task.measure
+          let invalid = false
           for (let index = 0; index < task.items.length; index++) {
             const item = task.items[index]
             const span = item.span
             if (span === null) continue
-            if (item.endAbs > data.length || data.slice(item.startAbs, item.endAbs) !== item.text) continue
+            if (item.endAbs > data.length || data.slice(item.startAbs, item.endAbs) !== item.text) { invalid = true; break }
             try {
               measure.setStart(textNode, item.startAbs)
               measure.setEnd(textNode, item.endAbs)
@@ -1300,6 +1301,9 @@ window.__ModuleLoader__.load({
             item.baseCss = baseCss
             paintInkItem(span, item, rect, frame, clip)
           }
+          // A detached/mutated range must never leave old overlay glyphs
+          // behind. Complete it immediately so native DOM owns the text.
+          if (invalid) finishTask(state, task)
         }
       }
       const syncInkRoots = (roots) => {
@@ -1576,6 +1580,18 @@ window.__ModuleLoader__.load({
           if (!disposed) syncAllInkGeometry()
         })
       } catch { /* fonts API optional */ }
+      const onInkScroll = (event) => {
+        const target = event.target
+        if (target === null || target === undefined) return
+        for (const state of states.values()) {
+          if (state.tasks.size > 0 && (target === state.root || state.root.contains(target))) {
+            syncInkGeometry(state)
+          }
+        }
+      }
+      doc.addEventListener('scroll', onInkScroll, true)
+      const onFontsDone = () => { if (!disposed) syncAllInkGeometry() }
+      try { win.document.fonts?.addEventListener?.('loadingdone', onFontsDone) } catch { /* optional */ }
       const observer = new win.MutationObserver(onMutations)
       observer.observe(doc.body, {
         subtree: true, childList: true, characterData: true, characterDataOldValue: true,
@@ -1586,6 +1602,8 @@ window.__ModuleLoader__.load({
           if (disposed) return
           disposed = true
           observer.disconnect()
+          doc.removeEventListener('scroll', onInkScroll, true)
+          try { win.document.fonts?.removeEventListener?.('loadingdone', onFontsDone) } catch { /* optional */ }
           geometryObserver?.disconnect()
           geometryObserver = null
           for (const state of states.values()) flush(state)
@@ -2669,7 +2687,6 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   --bsg-glide-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --bsg-exit: cubic-bezier(0.4, 0, 1, 1);
   --bsg-pop: cubic-bezier(0.2, 1.28, 0.32, 1);
-  --bsg-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --bsg-standard: cubic-bezier(0.2, 0, 0, 1);
   --bsg-state-ring: #7fa9dd;
   --bsg-underline-blue: var(--dsw-alias-state-business-primary, #7aaaff);
@@ -2679,51 +2696,11 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   --bsg-pop-spring: var(--bsg-pop);
 }
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-
-  /* GLIDE · main-view context switch. The shell stays still; the actual
-     conversation/plugin column is its own snapshot and slides through. */
-  html[data-bsg-page-motion] [data-global-panel],
-  html[data-bsg-page-motion] [data-conversation-content] { view-transition-name: bsg-main-content; }
-  ::view-transition-group(bsg-main-content) { animation-duration: 180ms; animation-timing-function: var(--bsg-glide); }
-  ::view-transition-old(bsg-main-content) { animation: bsg-page-out 80ms var(--bsg-exit) both; }
-  ::view-transition-new(bsg-main-content) { animation: bsg-page-in 180ms var(--bsg-glide) both; }
-  ::view-transition-old(root) { animation: bsg-vt-out 80ms var(--bsg-exit) both; }
-  ::view-transition-new(root) { animation: bsg-vt-in 160ms var(--bsg-glide) both; }
-
   /* GLIDE · left rail width: one damped track motion, reversible by design. */
   [data-bsg-frame] { transition: grid-template-columns 320ms var(--bsg-glide-soft) !important; }
 
-  /* POP · tactile interactive controls. Slow release is the spring; hover and
-     press are deliberately much faster than the release. */
-  button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"],
-  [role="menuitemcheckbox"], [role="option"], [role="switch"], summary {
-    transition:
-      background-color 180ms var(--bsg-standard),
-      border-color 180ms var(--bsg-standard),
-      color 160ms var(--bsg-standard),
-      box-shadow 240ms var(--bsg-glide-soft),
-      opacity 180ms var(--bsg-standard),
-      filter 180ms var(--bsg-standard),
-      scale 340ms var(--bsg-bounce) !important;
-  }
-  @media (hover: hover) {
-    button:not(:disabled):hover, [role="button"]:not([aria-disabled="true"]):hover,
-    [role="menuitem"]:hover, [role="option"]:hover, [role="tab"]:hover, summary:hover {
-      transition-duration: 85ms !important;
-    }
-  }
-  button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active,
-  [role="menuitem"]:active, [role="option"]:active, [role="switch"]:active, summary:active {
-    scale: 0.955 !important;
-    transition-duration: 85ms !important;
-  }
-  button svg, [role="button"] svg, [role="tab"] svg, [role="menuitem"] svg, [role="option"] svg {
-    transition: color 170ms var(--bsg-standard), opacity 180ms var(--bsg-standard), transform 320ms var(--bsg-pop) !important;
-  }
-  input, textarea, select, [contenteditable="true"] {
-    transition: background-color 200ms var(--bsg-standard), border-color 200ms var(--bsg-standard), box-shadow 280ms var(--bsg-glide-soft), color 160ms var(--bsg-standard) !important;
-  }
+  /* Host controls keep their native press, icon and input transitions. Only
+     explicit plugin-owned surfaces opt into motion below. */
 
   /* GLIDE · anchored menus and popovers move FROM their trigger direction.
      No overshoot and no exaggerated scaling: a 10px directional slide. */
@@ -2749,19 +2726,19 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   /* POP · tiny status chips and disclosure chevrons only. */
   [data-stop-state] { animation: bsg-badge-pop 220ms var(--bsg-pop) both; }
   [data-activity-row] {
-    transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), opacity 180ms var(--bsg-standard), scale 300ms var(--bsg-bounce) !important;
+    transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), opacity 180ms var(--bsg-standard), filter 160ms var(--bsg-standard) !important;
   }
-  [data-activity-row]:active { scale: 0.985; }
   [data-session-panel-grip], [data-section-collapse] {
     transition: color 180ms var(--bsg-standard), background-color 180ms var(--bsg-standard), opacity 180ms var(--bsg-standard), transform 300ms var(--bsg-pop) !important;
   }
   [data-session-panel-grip]:hover { transform: scale(1.12); }
 
-  /* POP · rail icons and account avatar: restrained lift + spring release. */
+  /* POP · rail icons and account avatar: restrained lift, non-overshooting
+     colour/transform decay. Press feedback never shrinks the hit target. */
   html[data-windows-titlebar] [data-bsg-rail] [class*="_panelRow"],
   html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button,
   .bsg-rail-return {
-    transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), box-shadow 240ms var(--bsg-glide-soft), transform 320ms var(--bsg-bounce), opacity 160ms var(--bsg-standard) !important;
+    transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), box-shadow 240ms var(--bsg-glide-soft), transform 180ms var(--bsg-glide-soft), opacity 160ms var(--bsg-standard) !important;
     will-change: transform;
   }
   @media (hover: hover) {
@@ -2772,9 +2749,6 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       box-shadow: 0 5px 16px rgba(0, 0, 0, 0.16);
     }
   }
-  html[data-windows-titlebar] [data-bsg-rail] [class*="_panelRow"]:active,
-  html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button:active,
-  .bsg-rail-return:active { transform: scale(0.9); transition-duration: 85ms !important; }
   html[data-windows-titlebar] [data-bsg-rail] [class*="_panelGlyph"] svg {
     transition: transform 320ms var(--bsg-pop), color 180ms var(--bsg-standard), opacity 180ms var(--bsg-standard) !important;
   }
@@ -2828,7 +2802,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   /* Floating panel physics: lifts while dragged, settles with a soft spring.
      The grip itself is a tiny control so it gets a small Pop affordance. */
   [data-session-panel][data-bsg-sp-float] {
-    transition: box-shadow 260ms var(--bsg-glide-soft), scale 260ms var(--bsg-bounce) !important;
+    transition: box-shadow 260ms var(--bsg-glide-soft), scale 180ms var(--bsg-glide-soft) !important;
   }
   [data-session-panel][data-bsg-sp-float][data-bsg-sp-dragging] {
     scale: 1.014;
@@ -3616,7 +3590,11 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           style.setAttribute('data-bsg-style', '')
           style.textContent = CSS_TEXT
           ;(document.head || document.documentElement).appendChild(style)
-          return () => style.remove()
+          return () => {
+            // HMR keeps the refreshed singleton stylesheet for the new
+            // controller; a real plugin unload has no controller left.
+            if (window.__bsgStreamingInk === undefined) style.remove()
+          }
         }, [])
 
         const positionCreateLabel = (label) => {
@@ -3687,6 +3665,9 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         // Prune assignments whose host workspace disappeared once the baseline is ready.
         useEffect(() => {
           if (workspaceSnapshot.phase !== 'ready') return
+          // An empty/partial snapshot can appear during reconnect or session
+          // transitions; never wipe saved group membership from it.
+          if (!Array.isArray(workspaceSnapshot.items) || workspaceSnapshot.items.length === 0) return
           const known = new Set(workspaceSnapshot.items.map(item => item.workspaceId))
           store.pruneAssignments(known)
         }, [store, workspaceSnapshot])
@@ -4274,7 +4255,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
 
         // The rail styles must exist even though the expanded workspace
         // browser is unmounted while collapsed (layout === null).
-        if (layout === null) return h('style', { key: 'style' }, CSS_TEXT)
+        if (layout === null) return null
         const toolbar = layout.toolbar
         const dragging = drag !== null
         const draggingGrouped = dragging && drag.groupId !== null
@@ -4294,7 +4275,6 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           : state.groups.find(group => group.id === state.editingGroupId && !group.archived) ?? null
 
         return h(React.Fragment, null,
-          h('style', { key: 'style' }, CSS_TEXT),
           h('div', { key: 'root', className: 'bsg-root', onWheel: handleOverlayWheel, style: { position: 'fixed', inset: 0, zIndex: renamingGroup ? 1000 : 5, pointerEvents: 'none' } },
             h('div', { key: `announcement:${announcement.nonce}`, className: 'bsg-sr', 'aria-live': 'polite', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } }, announcement.text),
             (showDragLabel || draggingGroup)

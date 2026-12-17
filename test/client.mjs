@@ -625,11 +625,14 @@ assert.match(headerTransition, /background-color 180ms/)
 assert.doesNotMatch(headerTransition, /transform|scale|bounce/)
 assert.match(CSS_TEXT, /\.bsg-header\[role="button"\]:not\(\[aria-disabled="true"\]\):active\s*\{\s*scale:\s*1\s*!important;\s*transform:\s*none\s*!important/)
 assert.match(CSS_TEXT, /\.bsg-header-chevron\s*\{\s*transition:\s*transform\s+150ms\s+var\(--ds-ease-in-out,\s*ease\)\s*!important/)
-assert.match(CSS_TEXT, /--bsg-bounce:\s*cubic-bezier\(0\.34,\s*1\.56,\s*0\.64,\s*1\)/)
+assert.doesNotMatch(CSS_TEXT, /--bsg-bounce|var\(--bsg-bounce\)/)
+assert.doesNotMatch(CSS_TEXT, /:active\s*\{[^}]*transform:\s*scale\(/s)
+assert.doesNotMatch(CSS_TEXT, /:active\s*\{[^}]*scale:\s*0\./s)
 assert.match(CSS_TEXT, /\[data-bsg-frame\]\s*\{[^}]*transition:\s*grid-template-columns\s+320ms\s+var\(--bsg-glide-soft\)/s)
-assert.match(CSS_TEXT, /button:not\(:disabled\):active[^}]*scale:\s*0\.955/s)
+assert.doesNotMatch(CSS_TEXT, /button:not\(:disabled\):active[^}]*scale:/s)
+assert.doesNotMatch(CSS_TEXT, /button:not\(:disabled\):active[^}]*filter:/s)
 assert.doesNotMatch(CSS_TEXT, /@keyframes bsg-surface-in|@keyframes bsg-pop-out|@keyframes bsg-pop-in|@keyframes bsg-popover-in|@keyframes bsg-pop-retract/)
-assert.match(CSS_TEXT, /::view-transition-new\(root\)\s*\{\s*animation:\s*bsg-vt-in/s)
+assert.doesNotMatch(CSS_TEXT, /::view-transition\s*\{/)
 // Redesigned motion: menus and dialogs are pure directional Glide, with no
 // scale overshoot. Pop overshoot is reserved for tiny tooltip/status feedback.
 assert.match(CSS_TEXT, /--bsg-pop:\s*cubic-bezier\(0\.2,\s*1\.28,\s*0\.32,\s*1\)/)
@@ -645,39 +648,22 @@ assert.match(CSS_TEXT, /@keyframes bsg-tip-pop[\s\S]*?scale:\s*1\.025[\s\S]*?fil
 assert.match(CSS_TEXT, /\[role="tooltip"\]\s*\{\s*animation:\s*bsg-tip-pop\s+150ms\s+var\(--bsg-pop\)/)
 assert.match(CSS_TEXT, /@keyframes bsg-badge-pop[\s\S]*?scale:\s*1\.04/)
 assert.match(CSS_TEXT, /\.bsg-exit-ghost--popover,[^{]*\{\s*animation:\s*bsg-slide-retract\s+140ms\s+var\(--bsg-exit\)/)
-assert.match(CSS_TEXT, /button svg,\s*\[role="button"\] svg[^}]*transition:[^}]*var\(--bsg-pop\)/s)
+assert.doesNotMatch(CSS_TEXT, /button svg,\s*\[role="button"\] svg[^}]*transition:/s)
 assert.match(CSS_TEXT, /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\*::after\s*\{\s*animation-duration:\s*0\.01ms\s*!important[\s\S]*?transition-duration:\s*0\.01ms\s*!important/)
 assert.match(CSS_TEXT, /animation:\s*bsg-session-panel-sweep\s+6\.2s\s+linear\s+infinite/)
 assert.match(CSS_TEXT, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*data-bsg-sp-running[^}]*animation:\s*none/s)
-// Main-view page changes snapshot the host content column itself while the
-// shell stays put; the update callback still runs and the marker is cleaned.
-assert.match(CSS_TEXT, /html\[data-bsg-page-motion\] \[data-global-panel\][\s\S]*?view-transition-name:\s*bsg-main-content/)
-assert.match(CSS_TEXT, /html\[data-bsg-page-motion\] \[data-conversation-content\][\s\S]*?view-transition-name:\s*bsg-main-content/)
-assert.match(CSS_TEXT, /::view-transition-old\(bsg-main-content\)\s*\{[^}]*bsg-page-out/s)
-assert.match(CSS_TEXT, /::view-transition-new\(bsg-main-content\)\s*\{[^}]*bsg-page-in/s)
-const pageHtmlAttrs = new Set()
+// Main-view changes run synchronously: no top-layer snapshot may freeze the
+// conversation before host scroll/end-reserve restoration settles.
+assert.doesNotMatch(CSS_TEXT, /view-transition-name:\s*bsg-main-content/)
+assert.doesNotMatch(CSS_TEXT, /::view-transition-(old|new|group)\(bsg-main-content\)/)
+assert.doesNotMatch(CSS_TEXT, /::view-transition\s*\{/)
 let pageUpdates = 0
 let pageTransitions = 0
-const pageDoc = {
-  documentElement: { setAttribute: name => pageHtmlAttrs.add(name), removeAttribute: name => pageHtmlAttrs.delete(name) },
-  startViewTransition: callback => {
-    pageTransitions++
-    const promise = Promise.resolve().then(callback)
-    return { finished: promise.then(() => {}, () => {}) }
-  },
-}
+const pageDoc = { documentElement: { setAttribute() { throw new Error('no transition marker') }, removeAttribute() {} }, startViewTransition() { pageTransitions++ } }
 const pageWin = { document: pageDoc, matchMedia: () => ({ matches: false }), setTimeout: () => 1 }
-startPageTransition(pageWin, () => { pageUpdates++; assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), true) })
-assert.equal(pageTransitions, 1)
-assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), true)
-await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+assert.equal(startPageTransition(pageWin, () => { pageUpdates++ }), null)
 assert.equal(pageUpdates, 1)
-assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), false)
-const reducedPageWin = { document: pageDoc, matchMedia: () => ({ matches: true }) }
-startPageTransition(reducedPageWin, () => { pageUpdates++ })
-assert.equal(pageTransitions, 1)
-assert.equal(pageUpdates, 2)
-assert.equal(pageHtmlAttrs.has('data-bsg-page-motion'), false)
+assert.equal(pageTransitions, 0)
 // Direction-aware popups: below trigger grows downward from its top edge;
 // above trigger rises upward from its bottom edge; side placements mirror.
 assert.equal(popupOriginFor({ left: 100, top: 200, width: 220, height: 160 }, { x: 120, y: 150 }, { width: 1920, height: 1032 }), 'top')
@@ -685,12 +671,6 @@ assert.equal(popupOriginFor({ left: 100, top: 600, width: 220, height: 160 }, { 
 assert.equal(popupOriginFor({ left: 420, top: 180, width: 220, height: 160 }, { x: 360, y: 220 }, { width: 1920, height: 1032 }), 'left')
 assert.equal(popupOriginFor({ left: 40, top: 180, width: 220, height: 160 }, { x: 320, y: 220 }, { width: 1920, height: 1032 }), 'right')
 assert.equal(popupOriginFor({ left: 850, top: 760, width: 220, height: 160 }, null, { width: 1920, height: 1032 }), 'bottom')
-assert.match(CSS_TEXT, /::view-transition-group\(bsg-main-content\)/)
-assert.match(CSS_TEXT, /::view-transition-group\(bsg-main-content\)\s*\{\s*animation-duration:\s*180ms/)
-assert.match(CSS_TEXT, /@keyframes bsg-page-out\s*\{\s*to\s*\{\s*opacity:\s*0;\s*\}\s*\}/)
-assert.match(CSS_TEXT, /@keyframes bsg-page-in\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*to\s*\{\s*opacity:\s*1;\s*\}\s*\}/)
-assert.doesNotMatch(CSS_TEXT.match(/@keyframes bsg-page-in\s*\{([^\n}]*)\}/)?.[1] || '', /blur|translate|scale/)
-assert.doesNotMatch(CSS_TEXT.match(/@keyframes bsg-page-out\s*\{([^\n}]*)\}/)?.[1] || '', /translate|scale/)
 assert.match(CSS_TEXT, /@keyframes bsg-slide-out[\s\S]*?var\(--bsg-slide-from-x, 0px\) var\(--bsg-slide-from-y, -10px\)/)
 assert.match(CSS_TEXT, /@keyframes bsg-slide-retract[\s\S]*?var\(--bsg-slide-exit-x, 0px\) var\(--bsg-slide-exit-y, -6px\)/)
 assert.match(CSS_TEXT, /--bsg-origin-x, left\) var\(--bsg-origin-y, top\)/)
@@ -932,7 +912,8 @@ assert.match(SOURCE, /new win\.Intl\.Segmenter\(undefined, \{ granularity: 'grap
 assert.match(SOURCE, /if \(lineCenter === null \|\| Math\.abs\(item\.center - lineCenter\) > 6\)/)
 assert.match(SOURCE, /const delay = delays\[item\.slot\] \?\? 0/)
 assert.match(SOURCE, /task\.timer = win\.setTimeout\(\(\) => finishTask\(state, task\)/)
-assert.match(SOURCE, /data\.slice\(item\.startAbs, item\.endAbs\) !== item\.text\) continue/)
+assert.match(SOURCE, /data\.slice\(item\.startAbs, item\.endAbs\) !== item\.text\) \{ invalid = true; break \}/)
+assert.match(SOURCE, /if \(invalid\) finishTask\(state, task\)/)
 assert.match(SOURCE, /const staleItem = task\.items\?\.some/)
 assert.match(SOURCE, /const syncInkGeometry = \(state\) =>/)
 assert.match(SOURCE, /const paintInkItem = \(span, item, visualRect, frame, clip\) =>/)
