@@ -126,13 +126,30 @@ window.__ModuleLoader__.load({
       return template.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''))
     }
 
-    const ARROW_PATH = 'M5.5 4.5C5.5 4.40714 5.52586 4.31612 5.57467 4.23713C5.62349 4.15815 5.69334 4.09431 5.77639 4.05279C5.85945 4.01126 5.95242 3.99368 6.0449 4.00202C6.13738 4.01036 6.22572 4.04429 6.3 4.1L10.967 7.6C11.0291 7.64657 11.0795 7.70697 11.1142 7.77639C11.1489 7.84582 11.167 7.92238 11.167 8C11.167 8.07762 11.1489 8.15418 11.1142 8.22361C11.0795 8.29303 11.0291 8.35343 10.967 8.4L6.3 11.9C6.22572 11.9557 6.13738 11.9896 6.0449 11.998C5.95242 12.0063 5.85945 11.9887 5.77639 11.9472C5.69334 11.9057 5.62349 11.8419 5.57467 11.7629C5.52586 11.6839 5.5 11.5929 5.5 11.5V4.5Z'
 
-    function FillIcon({ size = 14, className }) {
+    // Same hover artwork as the host workspace row: filled right triangle
+    // (rotates to point down while expanded).
+    function TriangleIcon() {
       return h('svg', {
-        width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: 'false',
-        className, style: { display: 'block' },
-      }, h('path', { d: ARROW_PATH, fill: 'currentColor' }))
+        width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: 'false',
+        style: { display: 'block', flex: 'none' },
+      }, h('path', {
+        d: 'M5.5 4.5C5.5 4.40714 5.52586 4.31612 5.57467 4.23713C5.62349 4.15815 5.69334 4.09431 5.77639 4.05279C5.85945 4.01126 5.95242 3.99368 6.0449 4.00202C6.13738 4.01036 6.22572 4.04429 6.3 4.1L10.967 7.6C11.0291 7.64657 11.0795 7.70697 11.1142 7.77639C11.1489 7.84582 11.167 7.92238 11.167 8C11.167 8.07762 11.1489 8.15418 11.1142 8.22361C11.0795 8.29303 11.0291 8.35343 10.967 8.4L6.3 11.9C6.22572 11.9557 6.13738 11.9896 6.0449 11.998C5.95242 12.0063 5.85945 11.9887 5.77639 11.9472C5.69334 11.9057 5.62349 11.8419 5.57467 11.7629C5.52586 11.6839 5.5 11.5929 5.5 11.5V4.5Z',
+        fill: 'currentColor',
+      }))
+    }
+    // Resting group glyph: three rounded bars filling the same 16px optical
+    // box as the native workspace icons. Collapsed = three equal bars;
+    // expanded = hierarchical indented bars. Hover swaps to the host triangle.
+    function GroupGlyphIcon({ open = false }) {
+      const d = open
+        ? 'M2.2 4h11.6M5.4 8h8.4M5.4 12h6'
+        : 'M2.2 4h11.6M2.2 8h11.6M2.2 12h11.6'
+      return h('svg', {
+        width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none',
+        'aria-hidden': true, focusable: 'false', style: { display: 'block', flex: 'none' },
+        stroke: 'currentColor', strokeWidth: 0.95, strokeLinecap: 'round',
+      }, h('path', { d }))
     }
 
     function strokePaths(viewBox, paths, size = 16) {
@@ -821,6 +838,254 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // ---------------------------------------------------------------------
+    // Streaming ink: the host commits each network batch straight to the
+    // markdown DOM, so several lines can pop in at once. We leave that DOM
+    // (and React's ownership of it) untouched and only soften its appearance:
+    // temporarily hide the newly appended native glyphs with a CSS highlight
+    // and paint matching fading glyphs in a root-local overlay. Words / CJK
+    // characters get staggered start times; a growing backlog tightens the
+    // cadence instead of cutting the fade short, so output stays fluid.
+    // ---------------------------------------------------------------------
+    const STREAM_INK_FADE_MS = 180
+    const STREAM_INK_STYLE_KEYS = [
+      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant',
+      'fontFeatureSettings', 'fontVariationSettings', 'lineHeight', 'letterSpacing', 'wordSpacing',
+      'textTransform', 'textDecorationLine', 'textDecorationStyle', 'textDecorationColor',
+      'textDecorationThickness', 'textUnderlineOffset', 'textShadow', 'color', 'direction', 'writingMode',
+      'textRendering', 'webkitTextFillColor', 'webkitTextStrokeColor', 'webkitTextStrokeWidth',
+    ]
+    /** Delay between newly revealed units. Backlog only tightens the cadence. */
+    function streamInkGap(backlogMs) {
+      if (backlogMs > 360) return 11
+      if (backlogMs > 180) return 14
+      return 18
+    }
+    /** Split a batch into visual reveal units: Latin/digit words stay intact,
+     * CJK glyphs and punctuation fade one at a time, whitespace takes no slot. */
+    function streamInkUnits(text) {
+      const units = []
+      if (typeof text !== 'string' || text.length === 0) return units
+      const canSegment = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+      let word = null
+      const push = (start, end) => {
+        const piece = text.slice(start, end)
+        if (/^\s+$/u.test(piece)) { word = null; return }
+        if (/^[A-Za-z0-9_]+$/u.test(piece)) {
+          if (word !== null && word.end === start) { word.end = end; word.text += piece; return }
+          word = { start, end, text: piece }
+          units.push(word)
+          return
+        }
+        word = null
+        units.push({ start, end, text: piece })
+      }
+      if (canSegment) {
+        const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+        for (const { index, segment } of graphemes.segment(text)) push(index, index + segment.length)
+      } else {
+        let offset = 0
+        for (const piece of Array.from(text)) { push(offset, offset + piece.length); offset += piece.length }
+      }
+      return units
+    }
+    function installStreamingInk(win) {
+      const doc = win?.document
+      const noop = { dispose() {} }
+      if (!doc?.body || typeof win.MutationObserver !== 'function') return noop
+      if (typeof win.Highlight !== 'function' || !win.CSS?.highlights || typeof win.HTMLElement?.prototype?.animate !== 'function') return noop
+      const isRoot = (node) => node?.nodeType === 1 && node.matches?.('div[data-streaming="true"]')
+      const reduced = () => win.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+      const states = new Map()
+      const knownRoots = new WeakSet()
+      const activeRanges = new Set()
+      let disposed = false
+      const syncHighlight = () => {
+        if (typeof win.Highlight !== 'function') return
+        if (activeRanges.size === 0) { win.CSS.highlights.delete('bsg-stream-ink-pending'); return }
+        const highlight = new win.Highlight()
+        for (const range of activeRanges) highlight.add(range)
+        win.CSS.highlights.set('bsg-stream-ink-pending', highlight)
+      }
+      const finishTask = (state, task) => {
+        if (!state.tasks.delete(task)) return
+        if (task.timer !== 0) win.clearTimeout(task.timer)
+        for (const range of task.ranges) activeRanges.delete(range)
+        for (const span of task.spans) span.remove()
+        syncHighlight()
+        if (state.tasks.size === 0 && state.layer !== null) {
+          state.layer.remove()
+          state.layer = null
+          if (state.changedPosition && state.root.isConnected) state.root.style.removeProperty('position')
+          state.changedPosition = false
+        }
+      }
+      const flush = (state) => {
+        for (const task of [...state.tasks]) finishTask(state, task)
+        state.nextAt = 0
+      }
+      const ensureLayer = (state) => {
+        if (state.layer !== null && state.layer.isConnected) return state.layer
+        if (win.getComputedStyle(state.root).position === 'static') {
+          state.root.style.position = 'relative'
+          state.changedPosition = true
+        }
+        const layer = doc.createElement('div')
+        layer.className = 'bsg-stream-ink-layer'
+        layer.setAttribute('aria-hidden', 'true')
+        state.root.appendChild(layer)
+        state.layer = layer
+        return layer
+      }
+      const makeSpan = (state, layer, rect, text) => {
+        const span = doc.createElement('span')
+        span.className = 'bsg-stream-ink'
+        span.setAttribute('data-bsg-ink', text)
+        span.setAttribute('aria-hidden', 'true')
+        const rootRect = state.root.getBoundingClientRect()
+        for (const key of STREAM_INK_STYLE_KEYS) {
+          const value = state.sourceStyle?.[key]
+          if (typeof value === 'string' && value.length > 0) span.style[key] = value
+        }
+        span.style.left = `${rect.left - rootRect.left}px`
+        span.style.top = `${rect.top - rootRect.top}px`
+        span.style.opacity = '0'
+        layer.appendChild(span)
+        return span
+      }
+      const queueInk = (state, textNode, startOffset, endOffset, now) => {
+        const sourceStyle = win.getComputedStyle(textNode.parentElement ?? state.root)
+        state.sourceStyle = sourceStyle
+        const source = textNode.data.slice(startOffset, endOffset)
+        const units = streamInkUnits(source)
+        let layer = state.layer
+        const task = { ranges: new Set(), spans: [], timer: 0, lastEnd: now }
+        const wholeRange = doc.createRange()
+        wholeRange.setStart(textNode, startOffset)
+        wholeRange.setEnd(textNode, endOffset)
+        task.ranges.add(wholeRange)
+        activeRanges.add(wholeRange)
+        for (const unit of units) {
+          const range = doc.createRange()
+          range.setStart(textNode, startOffset + unit.start)
+          range.setEnd(textNode, startOffset + unit.end)
+          const rect = Array.from(range.getClientRects()).find(item => item.width > 0 && item.height > 0)
+            ?? range.getBoundingClientRect()
+          if (!(rect.width > 0 && rect.height > 0)) continue
+          if (layer === null || !layer.isConnected) layer = ensureLayer(state)
+          const base = Math.max(state.nextAt, now)
+          const gap = streamInkGap(base - now)
+          const delay = base - now
+          state.nextAt = base + gap
+          const span = makeSpan(state, layer, rect, unit.text)
+          task.spans.push(span)
+          task.lastEnd = Math.max(task.lastEnd, base + STREAM_INK_FADE_MS)
+          span.animate([
+            { opacity: 0, filter: 'blur(0.35px)' },
+            { opacity: 1, filter: 'blur(0px)' },
+          ], {
+            duration: STREAM_INK_FADE_MS,
+            delay,
+            easing: 'cubic-bezier(0.22, 0.8, 0.25, 1)',
+            fill: 'both',
+          })
+        }
+        if (task.spans.length === 0) {
+          activeRanges.delete(wholeRange)
+          syncHighlight()
+          return
+        }
+        state.tasks.add(task)
+        state.layer = layer
+        syncHighlight()
+        task.timer = win.setTimeout(() => finishTask(state, task), Math.max(0, task.lastEnd - now) + 40)
+      }
+      const queueSuffix = (state, prefix, now) => {
+        const walker = doc.createTreeWalker(state.root, win.NodeFilter?.SHOW_TEXT ?? 4)
+        let offset = 0
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          if (state.layer?.contains(node)) continue
+          const length = node.data?.length ?? 0
+          const nodeEnd = offset + length
+          if (nodeEnd > prefix && length > 0 && node.nodeType === 3) {
+            const start = Math.max(0, prefix - offset)
+            if (start < length) queueInk(state, node, start, length, now)
+          }
+          offset = nodeEnd
+        }
+      }
+      const process = () => {
+        if (disposed) return
+        const roots = Array.from(doc.querySelectorAll('div[data-streaming="true"]')).filter(isRoot)
+        const live = new Set(roots)
+        if (reduced()) {
+          for (const [root, state] of [...states]) {
+            if (live.has(root)) flush(state)
+            states.delete(root)
+          }
+          return
+        }
+        for (const [root, state] of [...states]) {
+          if (live.has(root) && root.isConnected) continue
+          flush(state)
+          states.delete(root)
+        }
+        const now = win.performance?.now?.() ?? Date.now()
+        for (const root of roots) {
+          if (states.has(root)) continue
+          const existed = knownRoots.has(root)
+          knownRoots.add(root)
+          const state = {
+            root, lastText: existed ? root.textContent : '', tasks: new Set(),
+            nextAt: 0, layer: null, changedPosition: false, sourceStyle: null,
+          }
+          states.set(root, state)
+          if (existed) continue
+          const initial = root.textContent
+          if (initial.length > 0) queueSuffix(state, 0, now)
+        }
+        for (const root of roots) {
+          const state = states.get(root)
+          if (!state) continue
+          const current = root.textContent
+          if (current === state.lastText) continue
+          const previous = state.lastText
+          state.lastText = current
+          let prefix = 0
+          if (current.startsWith(previous)) {
+            prefix = previous.length
+          } else {
+            flush(state)
+            const limit = Math.min(previous.length, current.length)
+            while (prefix < limit && previous.charCodeAt(prefix) === current.charCodeAt(prefix)) prefix += 1
+          }
+          if (prefix < current.length) queueSuffix(state, prefix, now)
+        }
+      }
+      for (const root of Array.from(doc.querySelectorAll('div[data-streaming="true"]')).filter(isRoot)) {
+        knownRoots.add(root)
+        states.set(root, {
+          root, lastText: root.textContent, tasks: new Set(),
+          nextAt: 0, layer: null, changedPosition: false, sourceStyle: null,
+        })
+      }
+      const observer = new win.MutationObserver(process)
+      observer.observe(doc.body, {
+        subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-streaming'],
+      })
+      return {
+        dispose() {
+          if (disposed) return
+          disposed = true
+          observer.disconnect()
+          for (const state of states.values()) flush(state)
+          states.clear()
+          activeRanges.clear()
+          syncHighlight()
+        },
+      }
+    }
+
     function normalizePersisted(raw) {
       if (!raw || typeof raw !== 'object' || raw.version !== 1) return emptyPersisted()
       const groups = []
@@ -917,6 +1182,31 @@ window.__ModuleLoader__.load({
       return paths
     }
     /**
+     * Read the same working/selected signals the native session rows expose.
+     * The native ring is the direct StateDot child of the leading slot; nested
+     * or unrelated data-state nodes (hover cards, pending labels) must not
+     * turn a session into "running".
+     */
+    function sessionRowSignals(row) {
+      const slot = row?.firstElementChild ?? null
+      const nativeLoader = slot?.querySelector?.(':scope > [data-state="ongoing"]') ?? null
+      return {
+        slot,
+        running: nativeLoader !== null,
+        selected: row?.getAttribute?.('aria-selected') === 'true',
+      }
+    }
+    /** Blue title underline: fixed left start, extended to the content edge,
+     * omitted entirely when the available width is zero. */
+    function sessionUnderlineGeometry({ titleRect, clipLeft, clipTop, clipWidth, contentRight, rightGap, selected, running }) {
+      if (titleRect === null || (!selected && !running)) return null
+      const right = Math.min(clipWidth, contentRight) - rightGap
+      const left = titleRect.left - clipLeft
+      const width = Math.max(0, right - left)
+      if (width <= 0) return null
+      return { left, top: titleRect.bottom - clipTop + 1, width, running }
+    }
+    /**
      * Allocation-free structural equality for consecutive measured layouts.
      * Replaces JSON.stringify on every animation frame and never allocates a
      * signature string proportional to the tree size.
@@ -973,10 +1263,17 @@ window.__ModuleLoader__.load({
       if (ag === undefined || bg === undefined) {
         if (ag !== bg) return false
       } else {
-        if (ag.paths.length !== bg.paths.length || ag.dots.length !== bg.dots.length) return false
+        const au = ag.underlines ?? []
+        const bu = bg.underlines ?? []
+        if (ag.paths.length !== bg.paths.length || ag.dots.length !== bg.dots.length || au.length !== bu.length) return false
         for (let i = 0; i < ag.paths.length; i++) if (ag.paths[i] !== bg.paths[i]) return false
         for (let i = 0; i < ag.dots.length; i++) {
-          if (ag.dots[i].left !== bg.dots[i].left || ag.dots[i].top !== bg.dots[i].top) return false
+          if (ag.dots[i].left !== bg.dots[i].left || ag.dots[i].top !== bg.dots[i].top
+            || Boolean(ag.dots[i].selected) !== Boolean(bg.dots[i].selected)) return false
+        }
+        for (let i = 0; i < au.length; i++) {
+          if (au[i].left !== bu[i].left || au[i].top !== bu[i].top
+            || au[i].width !== bu[i].width || Boolean(au[i].running) !== Boolean(bu[i].running)) return false
         }
       }
       const at = a.toolbar
@@ -1485,9 +1782,63 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
   fill: none; stroke: currentColor; stroke-width: 1.5;
   stroke-linecap: round; stroke-linejoin: round;
 }
+/* Selection lives on the leaf, not in a row-sized veil. Remove the host's
+   selected/hover/menu-open fill only for selected session rows. */
+[data-row-key^="session:"][aria-selected="true"],
+[data-row-key^="session:"][aria-selected="true"]:hover,
+[data-row-key^="session:"][aria-selected="true"][class*="_menuOpen"] {
+  background-color: transparent !important;
+}
 .bsg-guide-dot {
   position: absolute; width: 4px; height: 4px; transform: translate(-50%, -50%); border-radius: 999px;
   background: var(--dsw-alias-label-secondary); opacity: .9; pointer-events: none;
+  transition: background-color 180ms var(--bsg-standard), opacity 160ms var(--bsg-standard);
+}
+/* Selection only makes the same dot brighter; the blue title underline below
+   carries the selected state without altering the row or dot geometry. */
+.bsg-guide-dot--selected {
+  opacity: 1;
+  background: var(--dsw-alias-label-primary);
+}
+/* Running state: tint only the highlighted breathing arc; its faint track
+   keeps the host's neutral tertiary tone. */
+span[data-state="ongoing"] { color: var(--bsg-state-ring) !important; }
+span[data-state="ongoing"] > span:first-child { color: var(--dsw-alias-label-tertiary, #93a4ba) !important; }
+/* In session rows the working spinner is replaced by the title underline:
+   selected rows show a steady blue line, working rows run a soft light sweep. */
+[data-row-key^="session:"] > span:first-child > [data-state="ongoing"] { display: none !important; }
+.bsg-session-underline {
+  position: absolute; height: 2px; border-radius: 999px; overflow: hidden; pointer-events: none;
+  background: var(--bsg-underline-blue, #7aaaff);
+  opacity: .92;
+  animation: bsg-underline-in 180ms var(--bsg-glide) both;
+}
+.bsg-session-underline--running {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bsg-underline-blue, #7aaaff) 58%, transparent),
+    var(--bsg-underline-blue, #7aaaff) 42%, color-mix(in srgb, var(--bsg-underline-blue, #7aaaff) 72%, transparent));
+}
+/* Streaming ink: pending native glyphs are transparent while matching
+   overlay glyphs fade in word-by-word / character-by-character. */
+.bsg-stream-ink-layer { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 20; }
+.bsg-stream-ink { position: absolute; display: block; margin: 0; padding: 0; border: 0; background: transparent; white-space: pre; pointer-events: none; }
+.bsg-stream-ink::before { content: attr(data-bsg-ink); }
+::highlight(bsg-stream-ink-pending) {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-decoration-color: transparent !important;
+  text-shadow: none !important;
+}
+.bsg-session-underline::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 42%; border-radius: inherit;
+  background: linear-gradient(90deg, transparent,
+    color-mix(in srgb, var(--bsg-underline-blue) 62%, white) 38%,
+    color-mix(in srgb, var(--bsg-underline-blue) 25%, white) 52%,
+    color-mix(in srgb, var(--bsg-underline-blue) 62%, white) 66%, transparent);
+  transform: translateX(-120%); opacity: 0;
+}
+.bsg-session-underline--running::after {
+  opacity: 1;
+  animation: bsg-underline-sweep 1.55s linear infinite;
 }
 .bsg-header {
   position: absolute; display: flex; align-items: center; gap: var(--dsh-sidebar-label-gap, 6px);
@@ -1517,13 +1868,21 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
 }
 .bsg-header--group-drop-before::before { top: 1px; }
 .bsg-header--group-drop-after::after { bottom: 1px; }
-.bsg-header-chevron {
+.bsg-header-groupicon {
   flex: none; width: 16px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
-  color: var(--dsw-alias-label-primary);
-  transition: transform 160ms var(--ds-ease-in-out, ease);
+  overflow: visible; color: var(--dsw-alias-label-tertiary);
+}
+.bsg-header-chevron {
+  flex: none; width: 16px; height: 20px; display: none; align-items: center; justify-content: center;
+  color: var(--dsw-alias-label-caption, var(--dsw-alias-label-secondary));
+  transition: transform 150ms var(--ds-ease-in-out, ease);
   transform: rotate(0deg);
 }
 .bsg-header-chevron--open { transform: rotate(90deg); }
+@media (hover: hover) {
+  .bsg-header:hover .bsg-header-groupicon { display: none; }
+  .bsg-header:hover .bsg-header-chevron { display: inline-flex; }
+}
 .bsg-header-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: inherit; }
 .bsg-header-count {
   flex: none; min-width: 19px; height: 18px; padding: 0 5px; border-radius: 999px;
@@ -1751,6 +2110,8 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
   --bsg-pop: cubic-bezier(0.2, 1.28, 0.32, 1);
   --bsg-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --bsg-standard: cubic-bezier(0.2, 0, 0, 1);
+  --bsg-state-ring: #7fa9dd;
+  --bsg-underline-blue: var(--dsw-alias-state-business-primary, #7aaaff);
   /* Compatibility aliases for host-adjacent rules. */
   --bsg-spring: var(--bsg-glide);
   --bsg-spring-soft: var(--bsg-glide-soft);
@@ -1859,9 +2220,13 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
   html[data-windows-titlebar] [data-bsg-rail] [class*="_panelRow"]:hover [class*="_panelGlyph"] svg { transform: scale(1.07); }
 
   /* Plugin surfaces follow the same split. */
-  .bsg-header { transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), box-shadow 240ms var(--bsg-glide-soft), transform 280ms var(--bsg-bounce) !important; }
-  .bsg-header:active { transform: scale(0.985); }
-  .bsg-header-chevron { transition: transform 300ms var(--bsg-pop) !important; }
+  /* Group headers behave like native workspace rows, not push buttons:
+     hover colour only — no press scale and no release spring. */
+  .bsg-header { transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard), box-shadow 240ms var(--bsg-glide-soft) !important; }
+  .bsg-header[role="button"]:not([aria-disabled="true"]):active { scale: 1 !important; transform: none !important; transition-duration: 85ms !important; }
+  /* Match the native workspace row arrow exactly: 150ms host ease, no spring. */
+  .bsg-header-chevron { transition: transform 150ms var(--ds-ease-in-out, ease) !important; }
+  .bsg-header-chevron > svg { transition: none !important; }
   .bsg-archived-row { transition: background-color 180ms var(--bsg-standard), color 160ms var(--bsg-standard) !important; }
   .bsg-modal-mask::after { animation: bsg-mask-in 160ms var(--bsg-standard) both !important; }
   .bsg-modal-mask.bsg-exit-ghost::after { animation: none !important; opacity: 1 !important; }
@@ -1942,6 +2307,8 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
 @keyframes bsg-activity-row-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
 @keyframes bsg-drop-line-grow { from { opacity: 0.3; transform: scaleX(0.12); } to { opacity: 1; transform: scaleX(1); } }
 @keyframes bsg-return-in { from { opacity: 0; translate: -6px 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes bsg-underline-in { from { opacity: 0; scale: 0.6 1; } to { opacity: .92; scale: 1 1; } }
+@keyframes bsg-underline-sweep { from { transform: translateX(-120%); } to { transform: translateX(340%); } }
 @keyframes bsg-dialog-child { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
 @keyframes bsg-mask-in { from { opacity: 0; backdrop-filter: blur(0); } to { opacity: 1; backdrop-filter: blur(6px); } }
 @keyframes bsg-dialog-in {
@@ -2025,6 +2392,9 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
     // Ungrouped workspaces are roots, so their sessions use one step.
     const LEVEL_INDENT = '20px'
     const LEVEL_INDENT_PX = 20
+    // Leaf dots sit close to the title instead of floating mid-gap.
+    const DOT_TEXT_GAP = 7
+    const UNDERLINE_RIGHT_GAP = 10
     const SECTION_STYLE_KEYS = [
       'order', 'display', 'marginTop', 'marginBottom', 'height', 'minHeight', 'overflow',
       'visibility', 'opacity', 'pointerEvents', 'paddingTop', 'paddingBottom',
@@ -2357,6 +2727,7 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
       // CSS border seams, hard right-angle joins or half-pixel drift.
       const paths = []
       const dots = []
+      const underlines = []
       const headerByGroup = new Map(headers.map(header => [header.groupId, header]))
       const visibleRect = (element) => {
         const rect = element.getBoundingClientRect()
@@ -2404,26 +2775,39 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
           const rect = visibleRect(row)
           if (rect === null) continue
           const centerY = rect.top + rect.height / 2 - clip.top
-          const status = row.querySelector('[data-state]')
-          let statusRect = status === null ? null : visibleRect(status)
-          if (statusRect !== null) statusRect = status.getBoundingClientRect()
+          const { slot, running, selected } = sessionRowSignals(row)
+          const title = row.children[1] ?? null
+          const titleRect = title === null ? null : visibleRect(title)
           const idleX = parentX + LEVEL_INDENT_PX
           // Idle host rows can still contain another plugin's leading-slot
           // occupant. Treat any visible leading content as the leaf endpoint
           // instead of drawing our dot on top of it.
           let leadingRect = null
-          if (statusRect === null) {
-            const slot = row.firstElementChild
-            if (slot !== null && slot.children.length > 0) {
-              for (const child of slot.children) {
-                const candidate = visibleRect(child)
-                if (candidate !== null) { leadingRect = candidate; break }
-              }
+          if (!running && slot !== null && slot.children.length > 0) {
+            for (const child of slot.children) {
+              const candidate = visibleRect(child)
+              if (candidate !== null) { leadingRect = candidate; break }
             }
           }
-          const endpoint = statusRect ?? leadingRect
-          const leftEdge = endpoint !== null ? endpoint.left - clip.left : idleX - 2
-          if (endpoint === null) dots.push({ left: idleX, top: centerY })
+          const endpoint = leadingRect
+          const dotX = endpoint === null && titleRect !== null
+            ? Math.max(idleX, titleRect.left - clip.left - DOT_TEXT_GAP)
+            : idleX
+          const leftEdge = endpoint !== null ? endpoint.left - clip.left : dotX - 2
+          if (endpoint === null) {
+            dots.push({ left: dotX, top: centerY, selected })
+          }
+          const underline = sessionUnderlineGeometry({
+            titleRect,
+            clipLeft: clip.left,
+            clipTop: clip.top,
+            clipWidth: clip.width,
+            contentRight: left + width,
+            rightGap: UNDERLINE_RIGHT_GAP,
+            selected,
+            running,
+          })
+          if (underline !== null) underlines.push(underline)
           children.push({ centerY, armEnd: leftEdge - ROW_GAP })
         }
         drawBranches(parentX, startY, children)
@@ -2440,7 +2824,7 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
         contentWidth: width,
         headers,
         hints,
-        guides: { paths, dots },
+        guides: { paths, dots, underlines },
         toolbar,
       }
     }
@@ -3384,9 +3768,15 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
               : null,
             (layout.guides?.dots ?? []).map((dot, index) => h('div', {
               key: `guide-dot:${index}`,
-              className: 'bsg-guide-dot',
+              className: `bsg-guide-dot${dot.selected ? ' bsg-guide-dot--selected' : ''}`,
               'aria-hidden': true,
               style: { left: dot.left, top: dot.top },
+            })),
+            (layout.guides?.underlines ?? []).map((line, index) => h('div', {
+              key: `session-underline:${index}`,
+              className: `bsg-session-underline${line.running ? ' bsg-session-underline--running' : ''}`,
+              'aria-hidden': true,
+              style: { left: line.left, top: line.top, width: line.width },
             })),
             layout.hints.map(hint => {
               const currentDrag = drag
@@ -3435,9 +3825,13 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
                 onDrop: event => acceptDropOnGroup(event, group.id),
               },
               h('span', {
+                className: 'bsg-header-groupicon',
+                'aria-hidden': true,
+              }, h(GroupGlyphIcon, { open: !group.collapsed })),
+              h('span', {
                 className: `bsg-header-chevron${group.collapsed ? '' : ' bsg-header-chevron--open'}`,
                 'aria-hidden': true,
-              }, h(FillIcon, { size: 14 })),
+              }, h(TriangleIcon)),
               h('span', { className: 'bsg-header-title' }, group.name || t('untitled')),
               currentDrag && canDrop
                 ? h('span', { className: 'bsg-header-dropBadge', 'aria-hidden': true }, dropHover ? text(t, 'dropToMoveIn', { name: group.name }) : t('dropBadge'))
@@ -3715,6 +4109,10 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
         const settings = installSettingsTransitions(window)
         return () => settings.dispose()
       }, 'bettersidebar-groups: settings content reveal')
+      ctx.effect(() => {
+        const streamingInk = installStreamingInk(window)
+        return () => streamingInk.dispose()
+      }, 'bettersidebar-groups: streaming ink reveal')
 
       ctx.effect(() => () => { /* store lives with the plugin instance; React cleans its DOM */ }, 'bettersidebar-groups: lifetime')
     }
@@ -3736,12 +4134,17 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
         installExitChoreography,
         installDirectionalMotion,
         installSettingsTransitions,
+        installStreamingInk,
+        streamInkUnits,
+        streamInkGap,
         normalizePersisted,
         createGroupStore,
         groupOfWorkspace,
         workspaceDropAction,
         workspaceDragTargetState,
         buildTreePaths,
+        sessionRowSignals,
+        sessionUnderlineGeometry,
         sameLayoutValue,
         sameLayoutSnapshot,
         synchronizeSidebar,

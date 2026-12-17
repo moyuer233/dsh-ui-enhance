@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+const SOURCE = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
 let definition
 globalThis.window = {
@@ -19,7 +20,7 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkGap, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, directOverflowButtons, text, zh, en,
 } = plugin.__test
 
@@ -619,6 +620,11 @@ assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp
 // Global motion system: spring tokens, composited interactions, and a full
 // reduced-motion escape hatch for every animation it introduces.
 assert.match(CSS_TEXT, /--bsg-glide:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
+const headerTransition = CSS_TEXT.match(/\.bsg-header\s*\{\s*transition:\s*([^}]*?)\s*!important/s)?.[1] || ''
+assert.match(headerTransition, /background-color 180ms/)
+assert.doesNotMatch(headerTransition, /transform|scale|bounce/)
+assert.match(CSS_TEXT, /\.bsg-header\[role="button"\]:not\(\[aria-disabled="true"\]\):active\s*\{\s*scale:\s*1\s*!important;\s*transform:\s*none\s*!important/)
+assert.match(CSS_TEXT, /\.bsg-header-chevron\s*\{\s*transition:\s*transform\s+150ms\s+var\(--ds-ease-in-out,\s*ease\)\s*!important/)
 assert.match(CSS_TEXT, /--bsg-bounce:\s*cubic-bezier\(0\.34,\s*1\.56,\s*0\.64,\s*1\)/)
 assert.match(CSS_TEXT, /\[data-bsg-frame\]\s*\{[^}]*transition:\s*grid-template-columns\s+320ms\s+var\(--bsg-glide-soft\)/s)
 assert.match(CSS_TEXT, /button:not\(:disabled\):active[^}]*scale:\s*0\.955/s)
@@ -752,6 +758,128 @@ assert.match(CSS_TEXT, /\.bsg-modal-mask\.bsg-exit-ghost::after\s*\{\s*animation
 // Real DOM-controller coverage for OCR findings: native-dialog ghost kind,
 // mask pseudo suppression, bubbling animationend, synchronous direction and
 // stale-origin refresh for a reused/reopened surface.
+// Running ring: highlighted arcs inherit the cool blue-gray ring token while
+// the faint track keeps the host's neutral tertiary tone.
+assert.match(CSS_TEXT, /--bsg-state-ring:\s*#7fa9dd/)
+assert.match(CSS_TEXT, /span\[data-state="ongoing"\]\s*\{\s*color:\s*var\(--bsg-state-ring\)\s*!important/)
+assert.match(CSS_TEXT, /span\[data-state="ongoing"\] > span:first-child\s*\{\s*color:\s*var\(--dsw-alias-label-tertiary/)
+assert.match(CSS_TEXT, /\[data-row-key\^="session:"\] > span:first-child > \[data-state="ongoing"\]\s*\{\s*display:\s*none\s*!important/)
+// Selection: no selected-row fill (including hover and menu-open); the leaf
+// dot only brightens, while a blue title underline carries the selected state
+// and turns into a left-to-right light sweep while that session is working.
+assert.match(CSS_TEXT, /\[data-row-key\^="session:"\]\[aria-selected="true"\],[\s\S]*?\[aria-selected="true"\]:hover,[\s\S]*?\[aria-selected="true"\]\[class\*="_menuOpen"\]\s*\{\s*background-color:\s*transparent\s*!important/)
+const selectedDotRule = CSS_TEXT.match(/\.bsg-guide-dot--selected\s*\{([^}]*)\}/)?.[1] || ''
+assert.match(selectedDotRule, /background:\s*var\(--dsw-alias-label-primary\)/)
+assert.doesNotMatch(selectedDotRule, /scale|gradient|box-shadow/)
+assert.match(CSS_TEXT, /--bsg-underline-blue:\s*var\(--dsw-alias-state-business-primary, #7aaaff\)/)
+assert.match(CSS_TEXT, /color-mix\(in srgb, var\(--bsg-underline-blue\) 62%, white\)/)
+assert.doesNotMatch(CSS_TEXT, /#8ecbff|#d9f1ff/)
+const staticUnderlineRule = CSS_TEXT.match(/\.bsg-session-underline\s*\{([^}]*)\}/)?.[1] || ''
+assert.match(staticUnderlineRule, /background:\s*var\(--bsg-underline-blue, #7aaaff\)/)
+assert.doesNotMatch(staticUnderlineRule, /gradient|color-mix/)
+assert.match(CSS_TEXT, /\.bsg-session-underline--running\s*\{[^}]*background:\s*linear-gradient\(90deg, color-mix\(in srgb, var\(--bsg-underline-blue/)
+assert.match(CSS_TEXT, /\.bsg-header-chevron\s*\{[^}]*color:\s*var\(--dsw-alias-label-caption/s)
+assert.doesNotMatch(CSS_TEXT.match(/\.bsg-header-chevron\s*\{([^}]*)\}/)?.[1] || '', /label-primary/)
+assert.match(CSS_TEXT, /\.bsg-header-chevron > svg\s*\{\s*transition:\s*none\s*!important/)
+assert.match(SOURCE, /function TriangleIcon\(\)[\s\S]*?width: 14, height: 14/)
+assert.match(CSS_TEXT, /\.bsg-header-groupicon\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/s)
+assert.match(CSS_TEXT, /\.bsg-header:hover \.bsg-header-groupicon\s*\{\s*display:\s*none;\s*\}/)
+assert.match(CSS_TEXT, /\.bsg-header:hover \.bsg-header-chevron\s*\{\s*display:\s*inline-flex;\s*\}/)
+const groupGlyphSource = SOURCE.match(/function GroupGlyphIcon\(\{ open = false \}\)\s*\{([\s\S]*?)\n    \}/)?.[1] || ''
+assert.match(groupGlyphSource, /width: 18, height: 18/)
+assert.match(groupGlyphSource, /strokeWidth: 0\.95, strokeLinecap: 'round'/)
+assert.match(groupGlyphSource, /M2\.2 4h11\.6M5\.4 8h8\.4M5\.4 12h6/)
+assert.match(groupGlyphSource, /M2\.2 4h11\.6M2\.2 8h11\.6M2\.2 12h11\.6/)
+assert.match(SOURCE, /function TriangleIcon\(\)[\s\S]*?width: 14, height: 14/)
+assert.match(CSS_TEXT, /\.bsg-header-groupicon\s*\{[^}]*width:\s*16px;\s*height:\s*20px[^}]*overflow:\s*visible/s)
+assert.match(CSS_TEXT, /\.bsg-header-chevron\s*\{[^}]*width:\s*16px;\s*height:\s*20px/s)
+assert.doesNotMatch(SOURCE, /FolderIcon|bsg-header-folder/)
+assert.match(CSS_TEXT, /@keyframes bsg-underline-sweep\s*\{\s*from\s*\{\s*transform:\s*translateX\(-120%\);\s*\}\s*to\s*\{\s*transform:\s*translateX\(340%\);\s*\}\s*\}/)
+assert.match(SOURCE, /dot\.selected \? ' bsg-guide-dot--selected' : ''/)
+assert.match(SOURCE, /const DOT_TEXT_GAP = 7/)
+assert.match(SOURCE, /titleRect\.left - clip\.left - DOT_TEXT_GAP/)
+assert.match(SOURCE, /const UNDERLINE_RIGHT_GAP = 10/)
+assert.match(SOURCE, /className: `bsg-session-underline\$\{line\.running \? ' bsg-session-underline--running' : ''\}`/)
+assert.match(SOURCE, /className: 'bsg-header-groupicon'/)
+assert.match(SOURCE, /h\(GroupGlyphIcon, \{ open: !group\.collapsed \}\)/)
+assert.match(SOURCE, /h\(TriangleIcon\)/)
+// Behavioural coverage for the extracted status/underline geometry helpers.
+const loaderNode = {}
+const makeSessionRow = ({ slot, selected = false }) => ({
+  firstElementChild: slot,
+  getAttribute: name => name === 'aria-selected' && selected ? 'true' : null,
+})
+const runningSignals = sessionRowSignals(makeSessionRow({
+  selected: true,
+  slot: { querySelector: selector => selector === ':scope > [data-state="ongoing"]' ? loaderNode : null },
+}))
+assert.deepEqual([runningSignals.running, runningSignals.selected], [true, true])
+const warningSignals = sessionRowSignals(makeSessionRow({
+  slot: { querySelector: () => null },
+}))
+assert.deepEqual([warningSignals.running, warningSignals.selected], [false, false])
+assert.equal(sessionRowSignals({ firstElementChild: null, getAttribute: () => null }).running, false)
+assert.equal(sessionRowSignals(null).running, false)
+const titleRect = { left: 50, top: 10, right: 220, bottom: 30, width: 170, height: 20 }
+const underlineBase = {
+  titleRect, clipLeft: 10, clipTop: 5, clipWidth: 280, contentRight: 276,
+  rightGap: 10, selected: true, running: false,
+}
+assert.deepEqual(sessionUnderlineGeometry(underlineBase), { left: 40, top: 26, width: 226, running: false })
+assert.deepEqual(sessionUnderlineGeometry({ ...underlineBase, selected: false, running: true }), { left: 40, top: 26, width: 226, running: true })
+assert.equal(sessionUnderlineGeometry({ ...underlineBase, selected: false, running: false }), null)
+assert.equal(sessionUnderlineGeometry({ ...underlineBase, titleRect: null }), null)
+assert.equal(sessionUnderlineGeometry({ ...underlineBase, titleRect: { ...titleRect, left: 130 }, clipWidth: 100, contentRight: 100 }), null)
+// Layout snapshots must notice semantic changes even when geometry is equal:
+// otherwise a finished session keeps its running sweep class forever, and a
+// newly selected leaf never brightens.
+const guideSnapshot = () => ({
+  contentLeft: 0, contentWidth: 280,
+  clip: { left: 0, top: 0, width: 280, height: 500 },
+  headers: [], hints: [],
+  guides: {
+    paths: [], dots: [{ left: 12, top: 24, selected: false }],
+    underlines: [{ left: 40, top: 26, width: 226, running: true }],
+  },
+  toolbar: { left: 0, top: 0, width: 280, height: 34 },
+})
+const layoutBefore = guideSnapshot()
+assert.equal(sameLayoutSnapshot(layoutBefore, guideSnapshot()), true)
+const dotNowSelected = guideSnapshot()
+dotNowSelected.guides.dots[0].selected = true
+assert.equal(sameLayoutSnapshot(layoutBefore, dotNowSelected), false)
+const sweepFinished = guideSnapshot()
+sweepFinished.guides.underlines[0].running = false
+assert.equal(sameLayoutSnapshot(layoutBefore, sweepFinished), false)
+const lineResized = guideSnapshot()
+lineResized.guides.underlines[0].width = 200
+assert.equal(sameLayoutSnapshot(layoutBefore, lineResized), false)
+const underlineRemoved = guideSnapshot()
+underlineRemoved.guides.underlines = []
+assert.equal(sameLayoutSnapshot(layoutBefore, underlineRemoved), false)
+// Snapshots produced before guides.underlines existed remain comparable.
+const legacySnapshot = guideSnapshot()
+delete legacySnapshot.guides.underlines
+const emptyUnderlineSnapshot = guideSnapshot()
+emptyUnderlineSnapshot.guides.underlines = []
+assert.equal(sameLayoutSnapshot(legacySnapshot, emptyUnderlineSnapshot), true)
+// Streaming ink reveal: Latin words stay whole, CJK glyphs and punctuation
+// reveal individually, whitespace consumes no stagger slot. Backlog only makes
+// the cadence tighter; the fade duration itself is never shortened.
+assert.deepEqual(streamInkUnits('你好 world, 再见!').map(unit => unit.text),
+  ['你', '好', 'world', ',', '再', '见', '!'])
+assert.deepEqual(streamInkUnits('   \n\t'), [])
+assert.deepEqual(streamInkUnits(''), [])
+assert.equal(streamInkGap(0), 18)
+assert.equal(streamInkGap(180), 18)
+assert.equal(streamInkGap(181), 14)
+assert.equal(streamInkGap(360), 14)
+assert.equal(streamInkGap(361), 11)
+assert.equal(typeof installStreamingInk({})?.dispose, 'function')
+assert.match(CSS_TEXT, /\.bsg-stream-ink::before\s*\{\s*content:\s*attr\(data-bsg-ink\)/)
+assert.match(CSS_TEXT, /::highlight\(bsg-stream-ink-pending\)\s*\{[^}]*color:\s*transparent/s)
+assert.match(SOURCE, /const STREAM_INK_FADE_MS = 180/)
+assert.match(SOURCE, /duration: STREAM_INK_FADE_MS/)
 function makeEventDoc(body, list) {
   const listeners = new Map()
   return {
