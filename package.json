@@ -2,6 +2,7 @@
   "name": "@moyuer233/dsh-ui-enhance",
   "version": "2.1.0",
   "description": "DSH 界面增强：工作区分组、可折叠图标栏、返回对话、悬浮会话面板与同步扫光，以及覆盖全局的克制滑移动效。",
+  "license": "MIT",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
@@ -28,6 +29,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "LICENSE",
     "README.md"
   ],
   "scripts": {
