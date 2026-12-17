@@ -742,13 +742,20 @@ window.__ModuleLoader__.load({
     // Live sidebar geometry + host-DOM layout adaptation
     // ---------------------------------------------------------------------
     const HEADER_H = 32
-    const HEADER_INSET = 4
-    const GROUP_BAND_H = HEADER_H + HEADER_INSET
+    // Match the host's 32px workspace rows and its 4px vertical rhythm for
+    // every top-level row: group header, member, ungrouped workspace, hint.
+    const ROW_GAP = 4
+    const HEADER_INSET = ROW_GAP
+    // Expanded group: 4px before the header + 32px header + 4px before its
+    // first member. A collapsed group hides its members, so it only reserves
+    // up to the header's bottom edge.
+    const GROUP_BAND_H = HEADER_INSET + HEADER_H + ROW_GAP
+    const COLLAPSED_BAND_H = HEADER_INSET + HEADER_H
     const HINT_H = 28
-    const MEMBER_GAP = 2
-    const UNGROUPED_GAP = 4
-    const UNGROUPED_AFTER_GROUPS_GAP = 10
-    const TRAILING_GAP = 4
+    const MEMBER_GAP = ROW_GAP
+    const UNGROUPED_GAP = ROW_GAP
+    const UNGROUPED_AFTER_GROUPS_GAP = ROW_GAP
+    const TRAILING_GAP = ROW_GAP
     const TOOLBAR_H = 34
     const TOOLBAR_BOTTOM_GAP = 7
     const TOOLBAR_RESERVE = 48
@@ -901,7 +908,7 @@ window.__ModuleLoader__.load({
           pendingHeight += bandH
           continue
         }
-        margin.set(members[0], pendingHeight + GROUP_BAND_H)
+        margin.set(members[0], pendingHeight + (group.collapsed ? COLLAPSED_BAND_H : GROUP_BAND_H))
         plans.push({
           kind: 'group', groupId: group.id, anchor: members[0],
           preceding: pending.map(item => ({ ...item })), precedingHeight: pendingHeight,
