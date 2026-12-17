@@ -57,16 +57,18 @@
 - **不抢滚动、不跳位**：不裁剪宿主布局高度，不拦截或延迟宿主滚动；内容重排、字体、类名、样式变化或容器滚动时实时重测字形位置、行高与裁剪区域，移除覆盖层不跳动、不溢出。
 - **性能友好**：切回会话时批末单次发现新增节点，历史摘要与过程标题只在文本更新时懒接管；大段既有正文不重播，只渐入后续新增内容；纯追加走 O(1) 路径，结构重写只重绘真正变化的尾段。
 
-## 📱 界面截图
+## 📱 界面示意
+
+> 以下为仿照当前插件界面绘制的演示图，使用虚构工作区与会话数据，不是真实运行截图。
 
 <table>
   <tr>
-    <td align="center"><img src="docs/assets/sidebar-groups.png" width="360" alt="分组标题与工具栏" /><br />工作区分组：树形连接线与会话层级</td>
-    <td align="center"><img src="docs/assets/collapsed-rail.png" width="360" alt="可折叠图标栏" /><br />68px 可折叠图标栏与一键返回对话</td>
+    <td align="center"><img src="docs/assets/sidebar-groups.png" width="360" alt="工作区分组示意" /><br />工作区分组：树形连接线与会话层级</td>
+    <td align="center"><img src="docs/assets/collapsed-rail.png" width="360" alt="可折叠图标栏示意" /><br />68px 可折叠图标栏与一键返回对话</td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/assets/group-drag.png" width="360" alt="拖动分组" /><br />拖动分组与主题色插入线</td>
-    <td align="center"><img src="docs/assets/floating-session-panel.png" width="360" alt="悬浮会话面板" /><br />悬浮会话面板与运行扫光</td>
+    <td align="center"><img src="docs/assets/group-drag.png" width="360" alt="拖动分组示意" /><br />拖动分组与主题色插入线</td>
+    <td align="center"><img src="docs/assets/floating-session-panel.png" width="360" alt="悬浮会话面板示意" /><br />悬浮会话面板与运行扫光</td>
   </tr>
 </table>
 
