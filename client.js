@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
       moveOut: '移出分组',
       moveInto: '移入分组',
       moveOutIdle: '拖出分组',
+      moveGroupLabel: '移动分组',
       dragHintUngrouped: '拖到分组标题上即可移入分组',
       archivedGroups: '已归档的组',
       archivedButtonAria: '已归档的组（{n}）',
@@ -60,6 +61,7 @@ window.__ModuleLoader__.load({
       toastCreatedGroup: '已创建分组“{name}”',
       toastMovedInto: '已移入分组“{name}”',
       toastMovedOut: '已移出分组',
+      toastMovedGroup: '已移动分组“{name}”',
       toastUndo: '撤销',
       toastUndoFailed: '撤销失败',
       errEmpty: '分组名称不能为空',
@@ -89,6 +91,7 @@ window.__ModuleLoader__.load({
       moveOut: 'Move out of group',
       moveInto: 'Move into group',
       moveOutIdle: 'Move out of group',
+      moveGroupLabel: 'Move group',
       dragHintUngrouped: 'Drop on a group header to move it into that group',
       archivedGroups: 'Archived groups',
       archivedButtonAria: 'Archived groups ({n})',
@@ -102,6 +105,7 @@ window.__ModuleLoader__.load({
       toastCreatedGroup: 'Created group “{name}”',
       toastMovedInto: 'Moved into group “{name}”',
       toastMovedOut: 'Moved out of group',
+      toastMovedGroup: 'Moved group “{name}”',
       toastUndo: 'Undo',
       toastUndoFailed: 'Could not undo',
       errEmpty: 'Group name cannot be empty',
@@ -376,6 +380,19 @@ window.__ModuleLoader__.load({
           commit(mapGroups(candidate => candidate.id === id ? { ...candidate, collapsed } : candidate))
           return true
         },
+        moveGroup: (sourceId, targetId, position = 'before') => {
+          if (sourceId === targetId) return false
+          const source = persisted.groups.find(candidate => candidate.id === sourceId)
+          const target = persisted.groups.find(candidate => candidate.id === targetId)
+          if (!source || source.archived || !target || target.archived) return false
+          const groups = persisted.groups.filter(candidate => candidate.id !== sourceId)
+          const targetIndex = groups.findIndex(candidate => candidate.id === targetId)
+          if (targetIndex === -1) return false
+          groups.splice(targetIndex + (position === 'after' ? 1 : 0), 0, source)
+          if (groups.every((candidate, index) => candidate.id === persisted.groups[index].id)) return false
+          commit({ ...persisted, groups })
+          return true
+        },
         moveWorkspaceToGroup: (workspaceId, groupId) => {
           const group = persisted.groups.find(candidate => candidate.id === groupId)
           if (!group || group.archived) return false
@@ -480,6 +497,15 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary) !important;
   box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary);
 }
+.bsg-header--group-dragging { opacity: .48; cursor: grabbing; }
+.bsg-header--group-drop-before::before,
+.bsg-header--group-drop-after::after {
+  content: ''; position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 999px;
+  background: var(--dsw-alias-brand-primary); pointer-events: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent);
+}
+.bsg-header--group-drop-before::before { top: 1px; }
+.bsg-header--group-drop-after::after { bottom: 1px; }
 .bsg-header-chevron {
   flex: none; width: 16px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--dsw-alias-label-primary);
@@ -1049,7 +1075,9 @@ window.__ModuleLoader__.load({
       const tooLong = charLength(candidate) > MAX_NAME_LEN
       const duplicate = candidate !== '' && groups.some(other => other.id !== group.id && nameKey(other.name) === nameKey(candidate))
       const unchanged = candidate === group.name
-      const blocked = trimmed === '' || tooLong || duplicate || unchanged
+      // Naming a brand-new group may accept its generated default name as-is.
+      // Renaming an existing group still blocks an unchanged title.
+      const blocked = trimmed === '' || tooLong || duplicate || (!naming && unchanged)
       const liveError = tooLong
         ? text(t, 'errLong', { max: MAX_NAME_LEN })
         : duplicate ? text(t, 'errDuplicate', { name: candidate }) : null
@@ -1173,6 +1201,7 @@ window.__ModuleLoader__.load({
         const [layout, setLayout] = useState(null)
         const [archivedOpen, setArchivedOpen] = useState(false)
         const [drag, setDrag] = useState(null)
+        const [groupDrag, setGroupDrag] = useState(null)
         const [announcement, setAnnouncement] = useState('')
         const rootRef = useRef(null)
         const archiveButtonRef = useRef(null)
@@ -1183,6 +1212,7 @@ window.__ModuleLoader__.load({
         const computeRef = useRef(() => {})
         const kickRef = useRef(() => {})
         const dragRef = useRef(null)
+        const groupDragRef = useRef(null)
         const dragSourceRowRef = useRef(null)
         const neutralizeHostRef = useRef(() => {})
         const createGroupActionRef = useRef(() => {})
@@ -1191,8 +1221,10 @@ window.__ModuleLoader__.load({
         const pointerRef = useRef({ x: 0, y: 0 })
         const createLabelRef = useRef(null)
         const acceptWorkspaceDropRef = useRef(() => {})
+        const acceptGroupDropRef = useRef(() => {})
         headerLabelsRef.current = { label: t('newGroup'), title: t('newGroup') }
         dragRef.current = drag
+        groupDragRef.current = groupDrag
         const stateRef = useRef(state)
         stateRef.current = state
 
@@ -1430,6 +1462,24 @@ window.__ModuleLoader__.load({
           const onDragStart = (event) => {
             const target = event.target
             if (!(target instanceof Element)) return
+            const header = target.closest('.bsg-header[data-group-id]')
+            if (header !== null) {
+              const groupId = header.getAttribute('data-group-id') || ''
+              const current = store.getSnapshot()
+              const group = current.groups.find(candidate => candidate.id === groupId && !candidate.archived)
+              if (!group) return
+              event.stopPropagation()
+              if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', `bettersidebar-group:${groupId}`)
+              }
+              pointerRef.current = { x: event.clientX, y: event.clientY }
+              groupDragRef.current = { groupId, overGroupId: null, overPosition: null }
+              setGroupDrag(groupDragRef.current)
+              setArchivedOpen(false)
+              kickRef.current(1200)
+              return
+            }
             const row = target.closest('[data-row-key^="workspace:"]')
             if (row === null) return
             const area = row.closest('[data-sidebar-list-area]')
@@ -1451,6 +1501,37 @@ window.__ModuleLoader__.load({
             kickRef.current(1200)
           }
           const onDragOver = (event) => {
+            const currentGroupDrag = groupDragRef.current
+            if (currentGroupDrag !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              pointerRef.current.x = event.clientX
+              pointerRef.current.y = event.clientY
+              positionCreateLabel(createLabelRef.current)
+              let overGroupId = null
+              let overPosition = null
+              const target = event.target
+              const header = target instanceof Element ? target.closest('.bsg-header[data-group-id]') : null
+              if (header !== null) {
+                const candidateId = header.getAttribute('data-group-id') || ''
+                if (candidateId && candidateId !== currentGroupDrag.groupId) {
+                  const snapshot = store.getSnapshot()
+                  const source = snapshot.groups.find(candidate => candidate.id === currentGroupDrag.groupId && !candidate.archived)
+                  const targetGroup = snapshot.groups.find(candidate => candidate.id === candidateId && !candidate.archived)
+                  if (source && targetGroup) {
+                    const rect = header.getBoundingClientRect()
+                    overGroupId = candidateId
+                    overPosition = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+                  }
+                }
+              }
+              if (event.dataTransfer) event.dataTransfer.dropEffect = overGroupId === null ? 'none' : 'move'
+              if (currentGroupDrag.overGroupId !== overGroupId || currentGroupDrag.overPosition !== overPosition) {
+                groupDragRef.current = { ...currentGroupDrag, overGroupId, overPosition }
+                setGroupDrag(groupDragRef.current)
+              }
+              return
+            }
             const currentDrag = dragRef.current
             if (currentDrag === null) return
             pointerRef.current.x = event.clientX
@@ -1507,6 +1588,17 @@ window.__ModuleLoader__.load({
             kickRef.current(120)
           }
           const onDrop = (event) => {
+            const currentGroupDrag = groupDragRef.current
+            if (currentGroupDrag !== null) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (currentGroupDrag.overGroupId !== null && currentGroupDrag.overPosition !== null) {
+                groupDragRef.current = null
+                setGroupDrag(null)
+                acceptGroupDropRef.current(currentGroupDrag.groupId, currentGroupDrag.overGroupId, currentGroupDrag.overPosition)
+              }
+              return
+            }
             const currentDrag = dragRef.current
             if (currentDrag === null || !currentDrag.overWorkspaceId) return
             event.preventDefault()
@@ -1514,6 +1606,12 @@ window.__ModuleLoader__.load({
             acceptWorkspaceDropRef.current(event)
           }
           const onDragEnd = () => {
+            if (groupDragRef.current !== null) {
+              groupDragRef.current = null
+              setGroupDrag(null)
+              kickRef.current(160)
+              return
+            }
             dragSourceRowRef.current = null
             neutralizeHostRef.current = () => {}
             if (dragRef.current === null) return
@@ -1707,6 +1805,18 @@ window.__ModuleLoader__.load({
           kickRef.current(480)
         }, [store, t, workspaces])
 
+        const acceptGroupDrop = useCallback((groupId, targetGroupId, position) => {
+          const snapshot = stateRef.current
+          const group = snapshot.groups.find(candidate => candidate.id === groupId && !candidate.archived)
+          const target = snapshot.groups.find(candidate => candidate.id === targetGroupId && !candidate.archived)
+          if (!group || !target || group.id === target.id) return
+          const moved = store.moveGroup(groupId, targetGroupId, position)
+          if (moved) {
+            setAnnouncement(text(t, 'toastMovedGroup', { name: group.name }))
+            kickRef.current(460)
+          }
+        }, [store, t])
+
         const restoreGroup = useCallback((groupId) => {
           const group = store.unarchiveGroup(groupId)
           if (group) {
@@ -1724,12 +1834,14 @@ window.__ModuleLoader__.load({
         }, [store, t])
         createGroupActionRef.current = createGroup
         acceptWorkspaceDropRef.current = acceptWorkspaceDrop
+        acceptGroupDropRef.current = acceptGroupDrop
 
         // Nothing to render until the host workspace browser is measurable.
         if (layout === null) return null
         const toolbar = layout.toolbar
         const dragging = drag !== null
         const draggingGrouped = dragging && drag.groupId !== null
+        const draggingGroup = groupDrag !== null
         const showDragLabel = dragging && (
           drag.overWorkspaceId !== null
           || drag.overOut
@@ -1748,7 +1860,7 @@ window.__ModuleLoader__.load({
           h('style', { key: 'style' }, CSS_TEXT),
           h('div', { key: 'root', ref: rootRef, className: 'bsg-root', style: { position: 'fixed', inset: 0, zIndex: renamingGroup ? 1000 : 5, pointerEvents: 'none' } },
             h('div', { className: 'bsg-sr', 'aria-live': 'polite', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } }, announcement),
-            showDragLabel
+            (showDragLabel || draggingGroup)
               ? h('div', {
                 key: 'create-label',
                 ref: (element) => {
@@ -1758,7 +1870,7 @@ window.__ModuleLoader__.load({
                 className: 'bsg-create-label',
                 'aria-hidden': true,
                 style: { transform: `translate3d(${pointerRef.current.x + 14}px, ${pointerRef.current.y + 18}px, 0)` },
-              }, dragLabelText)
+              }, draggingGroup ? t('moveGroupLabel') : dragLabelText)
               : null,
             h('div', {
               className: 'bsg-layer',
@@ -1786,9 +1898,13 @@ window.__ModuleLoader__.load({
               const currentDrag = drag
               const canDrop = currentDrag !== null && currentDrag.groupId !== group.id
               const dropHover = currentDrag !== null && currentDrag.overGroupId === group.id
+              const isGroupDragSource = draggingGroup && groupDrag.groupId === group.id
+              const groupDropPosition = draggingGroup && groupDrag.overGroupId === group.id ? groupDrag.overPosition : null
               return h('div', {
                 key: `header:${group.id}`,
-                className: `bsg-header${dropHover ? ' bsg-header--drag-over' : ''}`,
+                className: `bsg-header${dropHover ? ' bsg-header--drag-over' : ''}${isGroupDragSource ? ' bsg-header--group-dragging' : ''}${groupDropPosition ? ` bsg-header--group-drop-${groupDropPosition}` : ''}`,
+                'data-group-id': group.id,
+                draggable: true,
                 role: 'button',
                 tabIndex: 0,
                 'aria-expanded': !group.collapsed,
