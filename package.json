@@ -1,6 +1,6 @@
 {
   "name": "@moyuer233/dsh-ui-enhance",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "DSH 界面增强：工作区分组、可折叠图标栏、返回对话、悬浮会话面板与同步扫光，以及覆盖全局的克制滑移动效。",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
@@ -8,11 +8,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moyuer233/dsh-better-sidebar.git"
+    "url": "git+https://github.com/moyuer233/dsh-ui-enhance.git"
   },
-  "homepage": "https://github.com/moyuer233/dsh-better-sidebar#readme",
+  "homepage": "https://github.com/moyuer233/dsh-ui-enhance#readme",
   "bugs": {
-    "url": "https://github.com/moyuer233/dsh-better-sidebar/issues"
+    "url": "https://github.com/moyuer233/dsh-ui-enhance/issues"
   },
   "type": "module",
   "exports": {

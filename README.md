@@ -4,7 +4,7 @@
 
 ## 获取
 
-- 当前包名：`@moyuer233/dsh-ui-enhance`，插件列表显示名：**DSH 界面增强**。自 `v1.9.0` 起使用新名称发布；代码仓库继续沿用原 GitHub 地址。
+- 当前包名：`@moyuer233/dsh-ui-enhance`，插件列表显示名：**DSH 界面增强**。自 `v1.9.0` 起使用新名称发布，GitHub 仓库已更名为 [`moyuer233/dsh-ui-enhance`](https://github.com/moyuer233/dsh-ui-enhance)。
 - 旧名称的历史发布记录：[GitHub `moyuer233/dsh-better-sidebar`](https://github.com/moyuer233/dsh-better-sidebar) · [npm `@moyuer233/dsh-better-sidebar`](https://www.npmjs.com/package/@moyuer233/dsh-better-sidebar)。旧名称的历史数据键保持不变，升级后不会丢失分组和悬浮面板位置。
 
 ## 功能
