@@ -851,6 +851,11 @@ window.__ModuleLoader__.load({
     const STREAM_INK_BURST_BASE_MS = 240
     const STREAM_INK_MIN_GAP_MS = 14
     const STREAM_INK_MAX_LAG_MS = 2400
+    // A newly mounted streaming root that already contains a long transcript
+    // is a remounted ongoing conversation, not a fresh first network chunk.
+    // Replaying thousands of graphemes as individual WAAPI spans made panel
+    // switches stall, so only short initial content enters the fade pipeline.
+    const STREAM_INK_INITIAL_MAX_CHARS = 400
     const STREAM_INK_STYLE_PROPERTIES = [
       ['fontFamily', 'font-family'], ['fontSize', 'font-size'], ['fontWeight', 'font-weight'],
       ['fontStyle', 'font-style'], ['fontStretch', 'font-stretch'], ['fontVariant', 'font-variant'],
@@ -1336,15 +1341,13 @@ window.__ModuleLoader__.load({
         return info
       }
       let dirty = new Map()
-      const addNodeRoots = (node) => {
-        if (node?.nodeType !== 1) return
-        if (isInkRoot(node)) markRoot(node, true)
-        if (node.firstElementChild !== null) {
-          const roots = node.querySelectorAll(STREAM_INK_ROOT_SELECTOR)
-          for (let index = 0; index < roots.length; index++) {
-            if (isInkRoot(roots[index])) markRoot(roots[index], true)
-          }
+      const findStateRoot = (el) => {
+        let current = el
+        while (current !== null && current !== undefined && current !== doc.documentElement) {
+          if (states.has(current)) return current
+          current = current.parentElement
         }
+        return null
       }
       const findInkRoot = (el) => {
         let current = el
@@ -1360,6 +1363,7 @@ window.__ModuleLoader__.load({
       }
       const onMutations = (records) => {
         if (disposed) return
+        let needsDiscovery = false
         for (let index = 0; index < records.length; index++) {
           const record = records[index]
           if (record.type === 'characterData') {
@@ -1383,7 +1387,11 @@ window.__ModuleLoader__.load({
             if (record.attributeName === 'data-streaming') {
               if (states.has(target) || isInkRoot(target)) markRoot(target, true)
             } else {
-              const root = findInkRoot(target)
+              // class/style are only relevant for geometry/style refresh of an
+              // already tracked streaming root. Without tracking, panel
+              // switches and host animations must cost zero ancestor scans.
+              if (states.size === 0) continue
+              const root = findStateRoot(target)
               if (root !== null) markRoot(root, false)
             }
             continue
@@ -1398,7 +1406,7 @@ window.__ModuleLoader__.load({
             const node = added[item]
             if (node.nodeType === 1 && node.classList?.contains('bsg-stream-ink-layer')) continue
             relevant = true
-            addNodeRoots(node)
+            if (node.nodeType === 1) needsDiscovery = true
           }
           for (let item = 0; item < removed.length; item++) {
             const node = removed[item]
@@ -1418,7 +1426,7 @@ window.__ModuleLoader__.load({
             markRoot(root, true)
           }
         }
-        if (dirty.size === 0) return
+        if (dirty.size === 0 && !needsDiscovery) return
         const batch = dirty
         dirty = new Map()
         if (reduced()) {
@@ -1429,6 +1437,21 @@ window.__ModuleLoader__.load({
           return
         }
         const now = win.performance?.now?.() ?? Date.now()
+        if (needsDiscovery) {
+          // React mounts a conversation bottom-up with many nested childList
+          // records. One document-level discovery replaces an O(n²) subtree
+          // query per added node, which made switching back to chat stall.
+          for (const root of discoverInkRoots()) {
+            if (states.has(root)) continue
+            const snapshot = collectEligible(root, null)
+            const state = newState(root, snapshot)
+            states.set(root, state)
+            geometryObserver?.observe(root)
+            if (snapshot.text.length > 0 && snapshot.text.length <= STREAM_INK_INITIAL_MAX_CHARS) {
+              queueSuffix(state, 0, now)
+            }
+          }
+        }
         for (const [root, info] of batch) {
           const live = root.isConnected && isInkRoot(root)
           let state = states.get(root)
@@ -1517,7 +1540,9 @@ window.__ModuleLoader__.load({
           // inserted together with the streaming attribute, or a reused root)
           // starts in the ink pipeline too. Never expose a random first chunk
           // natively and animate only later chunks.
-          if (snapshot.text.length > 0) queueSuffix(state, 0, now)
+          if (snapshot.text.length > 0 && snapshot.text.length <= STREAM_INK_INITIAL_MAX_CHARS) {
+            queueSuffix(state, 0, now)
+          }
         }
         // Reflow moved native glyphs (wrap, bold closure, code layout):
         // keep every still-fading clone exactly on its current native box.
@@ -1529,7 +1554,9 @@ window.__ModuleLoader__.load({
         const state = newState(root, snapshot)
         states.set(root, state)
         geometryObserver?.observe(root)
-        if (snapshot.text.length > 0) queueSuffix(state, 0, startedAt)
+        if (snapshot.text.length > 0 && snapshot.text.length <= STREAM_INK_INITIAL_MAX_CHARS) {
+          queueSuffix(state, 0, startedAt)
+        }
       }
       if (typeof win.ResizeObserver === 'function') {
         geometryObserver = new win.ResizeObserver((entries) => {
