@@ -20,7 +20,7 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkGap, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, directOverflowButtons, text, zh, en,
 } = plugin.__test
 
@@ -870,16 +870,82 @@ assert.deepEqual(streamInkUnits('你好 world, 再见!').map(unit => unit.text),
   ['你', '好', 'world', ',', '再', '见', '!'])
 assert.deepEqual(streamInkUnits('   \n\t'), [])
 assert.deepEqual(streamInkUnits(''), [])
-assert.equal(streamInkGap(0), 18)
-assert.equal(streamInkGap(180), 18)
-assert.equal(streamInkGap(181), 14)
-assert.equal(streamInkGap(360), 14)
-assert.equal(streamInkGap(361), 11)
+const claimState = {
+  horizon: 0, burstStart: -Infinity, lastClaim: -Infinity, burstDeadline: -Infinity,
+  interval: null, lastTurn: undefined,
+}
+assert.deepEqual(streamInkClaimDelays(claimState, 4, 1000, 1), [0, 60, 120, 180])
+assert.deepEqual(streamInkClaimDelays(claimState, 2, 1000, 1), [240, 254])
+assert.deepEqual(streamInkClaimDelays(claimState, 3, 1300, 2), [0, 70, 140])
+assert.deepEqual(streamInkClaimDelays(claimState, 2, 1400, 3), [110, 180])
+assert.deepEqual(streamInkClaimDelays(claimState, 0, 1400, 4), [])
+// Fast model output: an already-backlogged horizon must still advance at the
+// readable minimum cadence instead of giving every token the same delay.
+const fastClaims = {
+  horizon: 0, burstStart: -Infinity, lastClaim: -Infinity, burstDeadline: -Infinity,
+  interval: null, lastTurn: undefined,
+}
+assert.deepEqual(streamInkClaimDelays(fastClaims, 10, 1000, 1), [0, 24, 48, 72, 96, 120, 144, 168, 192, 216])
+assert.deepEqual(streamInkClaimDelays(fastClaims, 10, 1000, 1), [240, 254, 268, 282, 296, 310, 324, 338, 352, 366])
+assert.deepEqual(streamInkClaimDelays(fastClaims, 10, 1020, 2), [360, 374, 388, 402, 416, 430, 444, 458, 472, 486])
+assert.equal(fastClaims.horizon, 1520)
+const floodClaims = {
+  horizon: 0, burstStart: -Infinity, lastClaim: -Infinity, burstDeadline: -Infinity,
+  interval: null, lastTurn: undefined,
+}
+const flood = streamInkClaimDelays(floodClaims, 1000, 0, 1)
+assert.equal(flood[999], 2398)
+assert.equal(floodClaims.horizon, 2400)
 assert.equal(typeof installStreamingInk({})?.dispose, 'function')
 assert.match(CSS_TEXT, /\.bsg-stream-ink::before\s*\{\s*content:\s*attr\(data-bsg-ink\)/)
 assert.match(CSS_TEXT, /::highlight\(bsg-stream-ink-pending\)\s*\{[^}]*color:\s*transparent/s)
-assert.match(SOURCE, /const STREAM_INK_FADE_MS = 180/)
+assert.match(CSS_TEXT, /\[data-shimmer\]\[data-bsg-ink-host\] > \[aria-hidden="true"\]\s*\{[^}]*visibility:\s*hidden/s)
+assert.match(CSS_TEXT, /html\[data-bsg-ink-active\] \[data-process-activity\] \[data-shimmer\] > \[aria-hidden="true"\]/)
+assert.match(CSS_TEXT, /display:\s*none\s*!important/)
+assert.match(CSS_TEXT, /html\[data-bsg-ink-active\] \[data-chat-running\] \[data-shimmer\] > \[aria-hidden="true"\]/)
+assert.match(CSS_TEXT, /\.bsg-stream-ink-layer \{[^}]*overflow:\s*hidden/)
+assert.match(CSS_TEXT, /\[data-conversation-scroll\] \[data-conversation-overscroll="none"\] > \[class\*="_scroll"\]\s*\{\s*padding-bottom:\s*48px\s*!important;/)
+assert.match(SOURCE, /const STREAM_INK_FADE_MS = 200/)
 assert.match(SOURCE, /duration: STREAM_INK_FADE_MS/)
+assert.match(SOURCE, /easing: 'ease-out'/)
+assert.doesNotMatch(SOURCE, /attachScroller|waitForScrollSettle|animation\.pause\(\)|parallelNodes|claimsOverride|logicalTarget/)
+assert.match(SOURCE, /doc\.documentElement\.setAttribute\('data-bsg-ink-active', ''\)/)
+assert.match(SOURCE, /doc\.documentElement\.removeAttribute\('data-bsg-ink-active'\)/)
+assert.match(SOURCE, /style\.textContent = CSS_TEXT/)
+assert.match(SOURCE, /const collectEligible = \(root, layer\)/)
+assert.match(SOURCE, /const STREAM_FINAL_EXCLUDE_SELECTOR =/)
+assert.match(SOURCE, /const STREAM_INK_MIN_GAP_MS = 14/)
+assert.match(SOURCE, /const STREAM_INK_MAX_LAG_MS = 2400/)
+assert.match(SOURCE, /const paced = Math\.min\(STREAM_INK_MIN_GAP_MS, remainingBudget \/ count\)/)
+assert.match(SOURCE, /data-process-activity/)
+assert.match(SOURCE, /if \(parent\.closest\('\[aria-hidden="true"\]'\) !== null\) continue/)
+assert.match(SOURCE, /const snapshot = collectEligible\(root, state\.layer\)/)
+assert.match(SOURCE, /if \(!info\.structural && chars !== null && chars\.size === 1\)/)
+assert.match(SOURCE, /if \(snapshot\.text\.length > 0\) queueSuffix\(state, 0, startedAt\)/)
+assert.match(SOURCE, /if \(snapshot\.text\.length > 0\) queueSuffix\(state, 0, now\)/)
+assert.match(SOURCE, /state\.lastText \+= newData\.slice\(oldData\.length\)/)
+assert.doesNotMatch(SOURCE, /awaitScroll|startInkAnimation|ensureRevealState|applyRevealForRoot/)
+assert.match(SOURCE, /const delays = streamInkClaimDelays\(freshClaims\(\), longest, now, turn\)/)
+assert.match(SOURCE, /const graphemePieces = \(text\) =>/)
+assert.match(SOURCE, /new win\.Intl\.Segmenter\(undefined, \{ granularity: 'grapheme' \}\)/)
+assert.match(SOURCE, /if \(lineCenter === null \|\| Math\.abs\(item\.center - lineCenter\) > 6\)/)
+assert.match(SOURCE, /const delay = delays\[item\.slot\] \?\? 0/)
+assert.match(SOURCE, /task\.timer = win\.setTimeout\(\(\) => finishTask\(state, task\)/)
+assert.match(SOURCE, /data\.slice\(item\.startAbs, item\.endAbs\) !== item\.text\) continue/)
+assert.match(SOURCE, /const staleItem = task\.items\?\.some/)
+assert.match(SOURCE, /const syncInkGeometry = \(state\) =>/)
+assert.match(SOURCE, /const paintInkItem = \(span, item, visualRect, frame, clip\) =>/)
+assert.match(SOURCE, /clip-path:inset\(/)
+assert.match(SOURCE, /const inkClipFor = \(textNode, state\) =>/)
+assert.match(SOURCE, /const inkFrame = \(state\) =>/)
+assert.match(SOURCE, /item\.baseCss = baseCss/)
+assert.match(SOURCE, /geometryObserver = new win\.ResizeObserver\(\(entries\) =>/)
+assert.match(SOURCE, /syncInkRoots\(entries\.map\(entry => entry\.target\)\)/)
+assert.match(SOURCE, /win\.document\.fonts\?\.ready\?\.then/)
+assert.match(SOURCE, /geometryObserver\?\.unobserve\(root\)/)
+assert.match(SOURCE, /attributes: true, attributeFilter: \['data-streaming', 'class', 'style'\]/)
+assert.match(SOURCE, /live\?\.auto === true && live\.claimed === false/)
+assert.match(SOURCE, /state\.root\.querySelector\?\.\('\[data-shimmer\]'\)/)
 function makeEventDoc(body, list) {
   const listeners = new Map()
   return {

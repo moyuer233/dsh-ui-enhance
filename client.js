@@ -847,19 +847,62 @@ window.__ModuleLoader__.load({
     // characters get staggered start times; a growing backlog tightens the
     // cadence instead of cutting the fade short, so output stays fluid.
     // ---------------------------------------------------------------------
-    const STREAM_INK_FADE_MS = 180
-    const STREAM_INK_STYLE_KEYS = [
-      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariant',
-      'fontFeatureSettings', 'fontVariationSettings', 'lineHeight', 'letterSpacing', 'wordSpacing',
-      'textTransform', 'textDecorationLine', 'textDecorationStyle', 'textDecorationColor',
-      'textDecorationThickness', 'textUnderlineOffset', 'textShadow', 'color', 'direction', 'writingMode',
-      'textRendering', 'webkitTextFillColor', 'webkitTextStrokeColor', 'webkitTextStrokeWidth',
+    const STREAM_INK_FADE_MS = 200
+    const STREAM_INK_BURST_BASE_MS = 240
+    const STREAM_INK_MIN_GAP_MS = 14
+    const STREAM_INK_MAX_LAG_MS = 2400
+    const STREAM_INK_STYLE_PROPERTIES = [
+      ['fontFamily', 'font-family'], ['fontSize', 'font-size'], ['fontWeight', 'font-weight'],
+      ['fontStyle', 'font-style'], ['fontStretch', 'font-stretch'], ['fontVariant', 'font-variant'],
+      ['fontFeatureSettings', 'font-feature-settings'], ['fontVariationSettings', 'font-variation-settings'],
+      ['lineHeight', 'line-height'], ['letterSpacing', 'letter-spacing'], ['wordSpacing', 'word-spacing'],
+      ['textTransform', 'text-transform'], ['textDecorationLine', 'text-decoration-line'],
+      ['textDecorationStyle', 'text-decoration-style'], ['textDecorationColor', 'text-decoration-color'],
+      ['textDecorationThickness', 'text-decoration-thickness'], ['textUnderlineOffset', 'text-underline-offset'],
+      ['textShadow', 'text-shadow'], ['color', 'color'], ['direction', 'direction'], ['writingMode', 'writing-mode'],
+      ['textRendering', 'text-rendering'], ['webkitTextFillColor', '-webkit-text-fill-color'],
+      ['webkitTextStrokeColor', '-webkit-text-stroke-color'], ['webkitTextStrokeWidth', '-webkit-text-stroke-width'],
     ]
-    /** Delay between newly revealed units. Backlog only tightens the cadence. */
-    function streamInkGap(backlogMs) {
-      if (backlogMs > 360) return 11
-      if (backlogMs > 180) return 14
-      return 18
+    const STREAM_FINAL_EXCLUDE_SELECTOR = '[class*="_reasoning"], [data-turn-process-inline], [data-disclosure-row], [data-variant="think"], [data-variant="others"], [data-process-activity]'
+    const STREAM_SUMMARY_SELECTOR = '[data-variant="think"] [class*="summary"], [data-variant="others"] [class*="summary"]'
+    const STREAM_INK_ROOT_SELECTOR = 'div[data-streaming="true"], span[data-streaming="true"], [data-process-activity], [data-variant="think"] [class*="summary"], [data-variant="others"] [class*="summary"]'
+    /**
+     * Burst pacing adapted from the Antigravity renderer's claim scheduler:
+     * each new claim gets an animation delay relative to `now`; its state
+     * learns the interval between bursts (capped at 500ms), spreads a burst
+     * across a 240–500ms budget, never spaces claims more than 70ms apart,
+     * and carries any remaining horizon into the next burst.
+     */
+    function streamInkClaimDelays(state, count, now, turn) {
+      if (count <= 0) return []
+      const freshBurst = state.lastTurn !== turn && now - state.lastClaim > 16
+      state.lastTurn = turn
+      state.lastClaim = now
+      if (freshBurst) {
+        if (Number.isFinite(state.burstStart)) {
+          const observed = Math.min(500, now - state.burstStart)
+          state.interval = state.interval === null ? observed : state.interval + 0.3 * (observed - state.interval)
+        }
+        const cadence = state.interval ?? STREAM_INK_BURST_BASE_MS
+        const backlogged = state.horizon > now
+        state.burstStart = now
+        state.burstDeadline = now + Math.min(500, backlogged ? cadence * 4 / 3 : cadence)
+        state.horizon = Math.max(now, state.horizon)
+      }
+      const adaptive = Math.min(70, Math.max(0, state.burstDeadline - state.horizon) / count)
+      // Never race ahead of a readable, continuous cadence just because the
+      // model emits faster. Keep at least 14ms between visual claims unless
+      // doing so would grow the hidden reveal queue beyond 2.4s; then ease the
+      // spacing down smoothly so a very large/fast response still finishes.
+      const remainingBudget = Math.max(0, now + STREAM_INK_MAX_LAG_MS - state.horizon)
+      const paced = Math.min(STREAM_INK_MIN_GAP_MS, remainingBudget / count)
+      const spacing = Math.max(adaptive, paced)
+      const delays = []
+      for (let index = 0; index < count; index++) {
+        delays.push(Math.round(state.horizon + index * spacing - now))
+      }
+      state.horizon += count * spacing
+      return delays
     }
     /** Split a batch into visual reveal units: Latin/digit words stay intact,
      * CJK glyphs and punctuation fade one at a time, whitespace takes no slot. */
@@ -894,35 +937,114 @@ window.__ModuleLoader__.load({
       const noop = { dispose() {} }
       if (!doc?.body || typeof win.MutationObserver !== 'function') return noop
       if (typeof win.Highlight !== 'function' || !win.CSS?.highlights || typeof win.HTMLElement?.prototype?.animate !== 'function') return noop
-      const isRoot = (node) => node?.nodeType === 1 && node.matches?.('div[data-streaming="true"]')
+      doc.documentElement.setAttribute('data-bsg-ink-active', '')
       const reduced = () => win.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
       const states = new Map()
-      const knownRoots = new WeakSet()
       const activeRanges = new Set()
+      let geometryObserver = null
+      const dropState = (root) => {
+        geometryObserver?.unobserve(root)
+        states.delete(root)
+      }
       let disposed = false
-      const syncHighlight = () => {
-        if (typeof win.Highlight !== 'function') return
-        if (activeRanges.size === 0) { win.CSS.highlights.delete('bsg-stream-ink-pending'); return }
-        const highlight = new win.Highlight()
-        for (const range of activeRanges) highlight.add(range)
-        win.CSS.highlights.set('bsg-stream-ink-pending', highlight)
+      let turnId = 0
+      let turnQueued = false
+      const currentTurn = () => {
+        if (!turnQueued) {
+          turnQueued = true
+          queueMicrotask(() => { turnId += 1; turnQueued = false })
+        }
+        return turnId
+      }
+      const freshClaims = () => ({
+        horizon: 0, burstStart: -Infinity, lastClaim: -Infinity, burstDeadline: -Infinity,
+        interval: null, lastTurn: undefined,
+      })
+      // Ink targets: final-answer prose, plus the primary (non-decorative)
+      // summary carriers of reasoning / command rows and their process title.
+      // TextShimmer renders a second copy under [aria-hidden="true"]; it is
+      // never tracked. The final-answer root also skips every disclosure row so
+      // nested process text is animated exactly once by its own small root.
+      const isSummaryCarrier = (node) => node?.nodeType === 1
+        && node.matches?.(STREAM_SUMMARY_SELECTOR) === true
+        && (node.parentElement?.closest?.(STREAM_SUMMARY_SELECTOR) ?? null) === null
+      const isInkRoot = (node) => {
+        if (node?.nodeType !== 1 || !node.isConnected) return false
+        if (node.closest('.bsg-stream-ink-layer') !== null || node.closest('[aria-hidden="true"]') !== null) return false
+        return node.matches('div[data-streaming="true"]')
+          || node.matches('span[data-streaming="true"]')
+          || node.matches('[data-process-activity]')
+          || isSummaryCarrier(node)
+      }
+      const isProseRoot = (root) => root.matches('div[data-streaming="true"]')
+      const excludedInkText = (root, parent) => {
+        if (parent === null || parent === undefined) return true
+        if (parent.closest('.bsg-stream-ink-layer') !== null) return true
+        if (parent.closest('[aria-hidden="true"]') !== null) return true
+        return isProseRoot(root) && parent.closest(STREAM_FINAL_EXCLUDE_SELECTOR) !== null
+      }
+      const discoverInkRoots = () => {
+        const found = Array.from(doc.querySelectorAll(STREAM_INK_ROOT_SELECTOR))
+        return found.filter(isInkRoot)
+      }
+      const collectEligible = (root, layer) => {
+        const walker = doc.createTreeWalker(root, win.NodeFilter?.SHOW_TEXT ?? 4)
+        let text = ''
+        let tail = null
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          if (layer?.contains(node)) continue
+          const parent = node.parentElement
+          if (excludedInkText(root, parent)) continue
+          const data = node.data
+          if (data === undefined || data.length === 0) continue
+          text += data
+          tail = node
+        }
+        return { text, tail }
+      }
+      // One persistent CSS highlight whose range set is maintained incrementally.
+      let pendingHighlight = null
+      const addActiveRange = (range) => {
+        activeRanges.add(range)
+        if (pendingHighlight === null) {
+          pendingHighlight = new win.Highlight()
+          win.CSS.highlights.set('bsg-stream-ink-pending', pendingHighlight)
+        }
+        pendingHighlight.add(range)
+      }
+      const removeActiveRange = (range) => {
+        if (!activeRanges.delete(range)) return
+        pendingHighlight?.delete(range)
+        if (activeRanges.size === 0) {
+          win.CSS.highlights.delete('bsg-stream-ink-pending')
+          pendingHighlight = null
+        }
       }
       const finishTask = (state, task) => {
         if (!state.tasks.delete(task)) return
+        task.done = true
         if (task.timer !== 0) win.clearTimeout(task.timer)
-        for (const range of task.ranges) activeRanges.delete(range)
-        for (const span of task.spans) span.remove()
-        syncHighlight()
-        if (state.tasks.size === 0 && state.layer !== null) {
-          state.layer.remove()
-          state.layer = null
+        if (task.animations !== undefined) {
+          for (let index = 0; index < task.animations.length; index++) task.animations[index].cancel()
+          task.animations.length = 0
+        }
+        removeActiveRange(task.range)
+        const spans = task.spans
+        for (let index = 0; index < spans.length; index++) spans[index].remove()
+        spans.length = 0
+        if (state.tasks.size === 0) {
+          if (state.layer !== null) {
+            state.layer.remove()
+            state.layer = null
+          }
           if (state.changedPosition && state.root.isConnected) state.root.style.removeProperty('position')
           state.changedPosition = false
+          releaseShimmerHost(state)
+          if (state.settling) dropState(state.root)
         }
       }
       const flush = (state) => {
         for (const task of [...state.tasks]) finishTask(state, task)
-        state.nextAt = 0
       }
       const ensureLayer = (state) => {
         if (state.layer !== null && state.layer.isConnected) return state.layer
@@ -937,152 +1059,531 @@ window.__ModuleLoader__.load({
         state.layer = layer
         return layer
       }
-      const makeSpan = (state, layer, rect, text) => {
+      const readStyleCss = (element) => {
+        const computed = win.getComputedStyle(element)
+        let css = ''
+        for (let index = 0; index < STREAM_INK_STYLE_PROPERTIES.length; index++) {
+          const [key, property] = STREAM_INK_STYLE_PROPERTIES[index]
+          const value = computed[key]
+          if (typeof value === 'string' && value.length > 0) css += property + ':' + value + ';'
+        }
+        return css
+      }
+      const makeSpan = (layer, left, top, text, baseCss, glyphHeight) => {
         const span = doc.createElement('span')
         span.className = 'bsg-stream-ink'
         span.setAttribute('data-bsg-ink', text)
         span.setAttribute('aria-hidden', 'true')
-        const rootRect = state.root.getBoundingClientRect()
-        for (const key of STREAM_INK_STYLE_KEYS) {
-          const value = state.sourceStyle?.[key]
-          if (typeof value === 'string' && value.length > 0) span.style[key] = value
-        }
-        span.style.left = `${rect.left - rootRect.left}px`
-        span.style.top = `${rect.top - rootRect.top}px`
-        span.style.opacity = '0'
+        span.style.cssText = baseCss + 'line-height:' + glyphHeight + 'px;left:' + left + 'px;top:' + top + 'px;opacity:0;'
         layer.appendChild(span)
         return span
       }
-      const queueInk = (state, textNode, startOffset, endOffset, now) => {
-        const sourceStyle = win.getComputedStyle(textNode.parentElement ?? state.root)
-        state.sourceStyle = sourceStyle
+      const shimmerHosts = new Map()
+      const acquireShimmerHost = (state) => {
+        if (state.shimmerHost !== null) return
+        let host = null
+        if (!isProseRoot(state.root)) {
+          host = state.root.closest?.('[data-shimmer]') ?? null
+          if (host === null) host = state.root.querySelector?.('[data-shimmer]') ?? null
+        }
+        if (host === null) return
+        state.shimmerHost = host
+        const count = shimmerHosts.get(host) ?? 0
+        shimmerHosts.set(host, count + 1)
+        host.setAttribute('data-bsg-ink-host', '')
+      }
+      const releaseShimmerHost = (state) => {
+        const host = state.shimmerHost
+        if (host === null) return
+        state.shimmerHost = null
+        const next = (shimmerHosts.get(host) ?? 1) - 1
+        if (next > 0) shimmerHosts.set(host, next)
+        else {
+          shimmerHosts.delete(host)
+          host.removeAttribute('data-bsg-ink-host')
+        }
+      }
+      const graphemePieces = (text) => {
+        try {
+          if (typeof win.Intl?.Segmenter === 'function') {
+            const segmenter = new win.Intl.Segmenter(undefined, { granularity: 'grapheme' })
+            return Array.from(segmenter.segment(text), part => part.segment)
+          }
+        } catch { /* fall back to code points */ }
+        return Array.from(text)
+      }
+      const inkFrame = (state) => {
+        const rect = state.root.getBoundingClientRect()
+        const style = win.getComputedStyle(state.root)
+        let scaleX = 1
+        let scaleY = 1
+        if (style.transform && style.transform !== 'none') {
+          const matrix = /^matrix\(([^)]+)\)$/.exec(style.transform)
+          if (matrix !== null) {
+            const parts = matrix[1].split(',')
+            scaleX = Math.abs(Number(parts[0])) || 1
+            scaleY = Math.abs(Number(parts[3])) || 1
+          }
+        }
+        return {
+          rect, scaleX, scaleY,
+          originLeft: state.root.clientLeft || 0,
+          originTop: state.root.clientTop || 0,
+        }
+      }
+      const inkClipFor = (textNode, state) => {
+        let clip = null
+        for (let el = textNode.parentElement; el !== null && el !== state.root; el = el.parentElement) {
+          const style = win.getComputedStyle(el)
+          if (!/(hidden|clip|auto|scroll)/.test(style.overflowX + ' ' + style.overflowY)) continue
+          const rect = el.getBoundingClientRect()
+          if (rect.width <= 0 || rect.height <= 0) continue
+          clip = clip === null ? {
+            left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          } : {
+            left: Math.max(clip.left, rect.left), top: Math.max(clip.top, rect.top),
+            right: Math.min(clip.right, rect.right), bottom: Math.min(clip.bottom, rect.bottom),
+          }
+        }
+        return clip
+      }
+      const paintInkItem = (span, item, visualRect, frame, clip) => {
+        const sx = frame.scaleX
+        const sy = frame.scaleY
+        item.left = (visualRect.left - frame.rect.left) / sx - frame.originLeft
+        item.top = (visualRect.top - frame.rect.top) / sy - frame.originTop
+        item.height = visualRect.height / sy
+        let clipPath = ''
+        if (clip !== null) {
+          const top = Math.max(0, (clip.top - visualRect.top) / sy)
+          const right = Math.max(0, (visualRect.right - clip.right) / sx)
+          const bottom = Math.max(0, (visualRect.bottom - clip.bottom) / sy)
+          const left = Math.max(0, (clip.left - visualRect.left) / sx)
+          clipPath = 'clip-path:inset(' + top + 'px ' + right + 'px ' + bottom + 'px ' + left + 'px);'
+        }
+        item.css = item.baseCss + 'line-height:' + item.height + 'px;left:' + item.left + 'px;top:' + item.top + 'px;opacity:0;' + clipPath
+        span.style.cssText = item.css
+      }
+      const queueInk = (state, textNode, startOffset, endOffset, now, turn, nodeBase) => {
+        const parent = textNode.parentElement ?? state.root
+        const baseCss = readStyleCss(parent)
         const source = textNode.data.slice(startOffset, endOffset)
         const units = streamInkUnits(source)
-        let layer = state.layer
-        const task = { ranges: new Set(), spans: [], timer: 0, lastEnd: now }
+        if (units.length === 0) return
+        const frame = inkFrame(state)
+        const clip = inkClipFor(textNode, state)
+        const measure = doc.createRange()
+        const visible = []
+        for (let index = 0; index < units.length; index++) {
+          const unit = units[index]
+          let relative = unit.start
+          for (const piece of graphemePieces(unit.text)) {
+            const from = startOffset + relative
+            const to = from + piece.length
+            measure.setStart(textNode, from)
+            measure.setEnd(textNode, to)
+            const rects = measure.getClientRects()
+            let rect = null
+            for (let cursor = 0; cursor < rects.length; cursor++) {
+              const candidate = rects[cursor]
+              if (candidate.width > 0 && candidate.height > 0) { rect = candidate; break }
+            }
+            if (rect === null) rect = measure.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
+              const item = {
+                left: 0, top: 0, height: 0,
+                center: rect.top + rect.height / 2,
+                text: piece, start: relative, end: relative + piece.length,
+                startAbs: from, endAbs: to, group: index, baseCss, css: '', span: null,
+              }
+              visible.push(item)
+            }
+            relative += piece.length
+          }
+        }
+        if (visible.length === 0) return
         const wholeRange = doc.createRange()
         wholeRange.setStart(textNode, startOffset)
         wholeRange.setEnd(textNode, endOffset)
-        task.ranges.add(wholeRange)
-        activeRanges.add(wholeRange)
-        for (const unit of units) {
-          const range = doc.createRange()
-          range.setStart(textNode, startOffset + unit.start)
-          range.setEnd(textNode, startOffset + unit.end)
-          const rect = Array.from(range.getClientRects()).find(item => item.width > 0 && item.height > 0)
-            ?? range.getBoundingClientRect()
-          if (!(rect.width > 0 && rect.height > 0)) continue
-          if (layer === null || !layer.isConnected) layer = ensureLayer(state)
-          const base = Math.max(state.nextAt, now)
-          const gap = streamInkGap(base - now)
-          const delay = base - now
-          state.nextAt = base + gap
-          const span = makeSpan(state, layer, rect, unit.text)
-          task.spans.push(span)
-          task.lastEnd = Math.max(task.lastEnd, base + STREAM_INK_FADE_MS)
-          span.animate([
-            { opacity: 0, filter: 'blur(0.35px)' },
-            { opacity: 1, filter: 'blur(0px)' },
-          ], {
-            duration: STREAM_INK_FADE_MS,
-            delay,
-            easing: 'cubic-bezier(0.22, 0.8, 0.25, 1)',
-            fill: 'both',
-          })
-        }
-        if (task.spans.length === 0) {
-          activeRanges.delete(wholeRange)
-          syncHighlight()
-          return
+        addActiveRange(wholeRange)
+        const layer = ensureLayer(state)
+        acquireShimmerHost(state)
+        const task = {
+          range: wholeRange, spans: new Array(visible.length), timer: 0, lastEnd: now,
+          startChar: nodeBase + startOffset, endChar: nodeBase + endOffset,
+          textNode, items: visible, measure: doc.createRange(), animations: [],
         }
         state.tasks.add(task)
-        state.layer = layer
-        syncHighlight()
-        task.timer = win.setTimeout(() => finishTask(state, task), Math.max(0, task.lastEnd - now) + 40)
+        // Parallel visual lanes: each line and each text node starts in the
+        // same frame. Graphemes belonging to one word share a slot so wrapped
+        // fragments still fade as one unit without a single span crossing rows.
+        let lineCenter = null
+        let slot = 0
+        let longest = 0
+        let slots = new Map()
+        for (let index = 0; index < visible.length; index++) {
+          const item = visible[index]
+          if (lineCenter === null || Math.abs(item.center - lineCenter) > 6) {
+            lineCenter = item.center
+            slot = 0
+            slots = new Map()
+          }
+          let assigned = slots.get(item.group)
+          if (assigned === undefined) {
+            assigned = slot++
+            slots.set(item.group, assigned)
+          }
+          item.slot = assigned
+          if (assigned + 1 > longest) longest = assigned + 1
+        }
+        const delays = streamInkClaimDelays(freshClaims(), longest, now, turn)
+        for (let index = 0; index < visible.length; index++) {
+          const item = visible[index]
+          const delay = delays[item.slot] ?? 0
+          const span = makeSpan(layer, 0, 0, item.text, baseCss, 0)
+          task.spans[index] = span
+          item.span = span
+          const end = now + delay + STREAM_INK_FADE_MS
+          if (end > task.lastEnd) task.lastEnd = end
+          const animation = span.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: STREAM_INK_FADE_MS, delay, easing: 'ease-out', fill: 'both',
+          })
+          task.animations.push(animation)
+        }
+        // Measure after the layer/spans exist, then paint the exact native box.
+        for (let index = 0; index < visible.length; index++) {
+          const item = visible[index]
+          measure.setStart(textNode, item.startAbs)
+          measure.setEnd(textNode, item.endAbs)
+          let rect = measure.getClientRects()[0]
+          if (rect === undefined || !(rect.width > 0 && rect.height > 0)) rect = measure.getBoundingClientRect()
+          paintInkItem(item.span, item, rect, frame, clip)
+        }
+        task.timer = win.setTimeout(() => finishTask(state, task), Math.max(0, task.lastEnd - now) + 16)
+      }
+      const syncInkGeometry = (state) => {
+        if (state.tasks.size === 0 || !state.root.isConnected) return
+        const frame = inkFrame(state)
+        const styleCache = new Map()
+        for (const task of state.tasks) {
+          const textNode = task.textNode
+          if (!textNode.isConnected || task.items === undefined) continue
+          const data = textNode.data
+          const parent = textNode.parentElement ?? state.root
+          let baseCss = styleCache.get(parent)
+          if (baseCss === undefined) { baseCss = readStyleCss(parent); styleCache.set(parent, baseCss) }
+          const clip = inkClipFor(textNode, state)
+          const measure = task.measure
+          for (let index = 0; index < task.items.length; index++) {
+            const item = task.items[index]
+            const span = item.span
+            if (span === null) continue
+            if (item.endAbs > data.length || data.slice(item.startAbs, item.endAbs) !== item.text) continue
+            try {
+              measure.setStart(textNode, item.startAbs)
+              measure.setEnd(textNode, item.endAbs)
+            } catch { continue }
+            let rect = measure.getClientRects()[0]
+            if (rect === undefined || !(rect.width > 0 && rect.height > 0)) rect = measure.getBoundingClientRect()
+            if (!(rect.width > 0 && rect.height > 0)) continue
+            item.baseCss = baseCss
+            paintInkItem(span, item, rect, frame, clip)
+          }
+        }
+      }
+      const syncInkRoots = (roots) => {
+        for (const root of roots) {
+          const state = states.get(root)
+          if (state === undefined) continue
+          try { syncInkGeometry(state) } catch { /* never let geometry stalling block ink */ }
+        }
+      }
+      const syncAllInkGeometry = () => {
+        for (const state of states.values()) {
+          try { syncInkGeometry(state) } catch { /* never let geometry stalling block ink */ }
+        }
       }
       const queueSuffix = (state, prefix, now) => {
         const walker = doc.createTreeWalker(state.root, win.NodeFilter?.SHOW_TEXT ?? 4)
+        const turn = currentTurn()
         let offset = 0
         for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
           if (state.layer?.contains(node)) continue
-          const length = node.data?.length ?? 0
+          const parent = node.parentElement
+          if (excludedInkText(state.root, parent)) continue
+          const data = node.data
+          const length = data === undefined ? 0 : data.length
           const nodeEnd = offset + length
-          if (nodeEnd > prefix && length > 0 && node.nodeType === 3) {
+          if (nodeEnd > prefix && length > 0) {
             const start = Math.max(0, prefix - offset)
-            if (start < length) queueInk(state, node, start, length, now)
+            if (start < length) queueInk(state, node, start, length, now, turn, offset)
           }
           offset = nodeEnd
         }
       }
-      const process = () => {
+      const newState = (root, snapshot) => ({
+        root, lastText: snapshot.text, tailNode: snapshot.tail, tailData: snapshot.tail?.data ?? '',
+        tasks: new Set(), layer: null, changedPosition: false, settling: false, shimmerHost: null,
+      })
+      // Per-batch dirty roots. Each entry carries either pure characterData
+      // edits (with first oldValue per node) or a structural-change marker that
+      // falls back to a full eligible-text diff.
+      const mutationInfo = () => ({ chars: null, structural: false })
+      const markRoot = (root, structural) => {
+        let info = dirty.get(root)
+        if (info === undefined) { info = mutationInfo(); dirty.set(root, info) }
+        if (structural) info.structural = true
+        return info
+      }
+      let dirty = new Map()
+      const addNodeRoots = (node) => {
+        if (node?.nodeType !== 1) return
+        if (isInkRoot(node)) markRoot(node, true)
+        if (node.firstElementChild !== null) {
+          const roots = node.querySelectorAll(STREAM_INK_ROOT_SELECTOR)
+          for (let index = 0; index < roots.length; index++) {
+            if (isInkRoot(roots[index])) markRoot(roots[index], true)
+          }
+        }
+      }
+      const findInkRoot = (el) => {
+        let current = el
+        while (current !== null && current !== undefined && current !== doc.documentElement) {
+          if (states.has(current) || isInkRoot(current)) {
+            if (current.matches('div[data-streaming="true"]') && current !== el
+              && el.closest(STREAM_FINAL_EXCLUDE_SELECTOR) !== null) return null
+            return current
+          }
+          current = current.parentElement
+        }
+        return null
+      }
+      const onMutations = (records) => {
         if (disposed) return
-        const roots = Array.from(doc.querySelectorAll('div[data-streaming="true"]')).filter(isRoot)
-        const live = new Set(roots)
+        for (let index = 0; index < records.length; index++) {
+          const record = records[index]
+          if (record.type === 'characterData') {
+            const target = record.target
+            const parent = target.parentElement
+            if (parent === null || parent === undefined) continue
+            if (parent.closest('.bsg-stream-ink-layer') !== null) continue
+            if (parent.closest('[aria-hidden="true"]') !== null) continue
+            const root = findInkRoot(parent)
+            if (root === null) continue
+            const info = markRoot(root, false)
+            if (!info.structural) {
+              if (info.chars === null) info.chars = new Map()
+              if (!info.chars.has(target)) info.chars.set(target, record.oldValue ?? '')
+            }
+            continue
+          }
+          if (record.type === 'attributes') {
+            const target = record.target
+            if (target?.closest?.('.bsg-stream-ink-layer') !== null) continue
+            if (record.attributeName === 'data-streaming') {
+              if (states.has(target) || isInkRoot(target)) markRoot(target, true)
+            } else {
+              const root = findInkRoot(target)
+              if (root !== null) markRoot(root, false)
+            }
+            continue
+          }
+          const target = record.target.nodeType === 1 ? record.target : record.target.parentElement
+         if (target === null || target === undefined || target.closest?.('.bsg-stream-ink-layer') !== null) continue
+          if (target.closest?.('[aria-hidden="true"]') !== null) continue
+          const added = record.addedNodes
+          const removed = record.removedNodes
+          let relevant = false
+          for (let item = 0; item < added.length; item++) {
+            const node = added[item]
+            if (node.nodeType === 1 && node.classList?.contains('bsg-stream-ink-layer')) continue
+            relevant = true
+            addNodeRoots(node)
+          }
+          for (let item = 0; item < removed.length; item++) {
+            const node = removed[item]
+            if (node.nodeType === 1 && node.classList?.contains('bsg-stream-ink-layer')) continue
+            relevant = true
+            if (node?.nodeType === 1) {
+              if (states.size > 0) {
+                for (const root of states.keys()) {
+                  if (node === root || node.contains(root)) markRoot(root, true)
+                }
+              }
+            }
+          }
+          if (!relevant) continue
+          const root = findInkRoot(target)
+          if (root !== null && root !== undefined) {
+            markRoot(root, true)
+          }
+        }
+        if (dirty.size === 0) return
+        const batch = dirty
+        dirty = new Map()
         if (reduced()) {
-          for (const [root, state] of [...states]) {
-            if (live.has(root)) flush(state)
-            states.delete(root)
+          for (const root of batch.keys()) {
+            const state = states.get(root)
+            if (state !== undefined) { flush(state); dropState(root) }
           }
           return
         }
-        for (const [root, state] of [...states]) {
-          if (live.has(root) && root.isConnected) continue
-          flush(state)
-          states.delete(root)
-        }
         const now = win.performance?.now?.() ?? Date.now()
-        for (const root of roots) {
-          if (states.has(root)) continue
-          const existed = knownRoots.has(root)
-          knownRoots.add(root)
-          const state = {
-            root, lastText: existed ? root.textContent : '', tasks: new Set(),
-            nextAt: 0, layer: null, changedPosition: false, sourceStyle: null,
+        for (const [root, info] of batch) {
+          const live = root.isConnected && isInkRoot(root)
+          let state = states.get(root)
+          if (state !== undefined) {
+            if (!live) {
+              if (root.isConnected && state.tasks.size > 0) { state.settling = true; continue }
+              flush(state)
+              dropState(root)
+              continue
+            }
+            state.settling = false
+            // Dominant streaming path: React updates the same final text node
+            // (nodeValue += chunk). Diff using the observer's oldValue and
+            // reveal only the appended range — no TreeWalker, no full string.
+            const chars = info.chars
+            if (!info.structural && chars !== null && chars.size === 1) {
+              const [node, oldData] = chars.entries().next().value
+              const newData = node.data ?? ''
+              if (state.tailNode === node && state.tailData === oldData
+                && newData.length > oldData.length && newData.startsWith(oldData)) {
+                state.lastText += newData.slice(oldData.length)
+                state.tailData = newData
+                queueInk(state, node, oldData.length, newData.length, now, currentTurn(), state.lastText.length - newData.length)
+                continue
+              }
+            }
+            // Structural edit (new block, code retokenization, replacement):
+            // full ordered diff preserves correctness for any Markdown shape.
+            const snapshot = collectEligible(root, state.layer)
+            state.tailNode = snapshot.tail
+            state.tailData = snapshot.tail?.data ?? ''
+            const current = snapshot.text
+            const previous = state.lastText
+            let structuralFlush = false
+            if (state.tasks.size > 0) {
+              // A new sibling block leaves existing text nodes connected and
+              // jobs valid: keep their progress. Only retokenization/replacing
+              // nodes invalidates old Ranges and requires a measured requeue.
+              for (const task of state.tasks) {
+                const node = task.range.startContainer
+                const data = node?.nodeType === 3 ? node.data : ''
+                const staleItem = task.items?.some(item =>
+                  item.endAbs > data.length || data.slice(item.startAbs, item.endAbs) !== item.text) === true
+                if (node?.nodeType !== 3 || !node.isConnected || !root.contains(node) || staleItem) {
+                  structuralFlush = true
+                  break
+                }
+              }
+            }
+            if (current === previous && !structuralFlush) continue
+            if (structuralFlush) {
+              // Retokenized nodes invalidate old Ranges. Complete those
+              // overlays immediately (native text becomes visible in the same
+              // tick), then fade ONLY genuinely new/changed tail characters.
+              // Already visible content is never hidden and replayed.
+              flush(state)
+              state.lastText = current
+              if (current.startsWith(previous)) {
+                if (current.length > previous.length) queueSuffix(state, previous.length, now)
+              } else {
+                let common = 0
+                const limit = Math.min(previous.length, current.length)
+                while (common < limit && previous.charCodeAt(common) === current.charCodeAt(common)) common += 1
+                if (common < current.length) queueSuffix(state, common, now)
+              }
+              continue
+            }
+            state.lastText = current
+            let prefix = 0
+            if (current.startsWith(previous)) {
+              prefix = previous.length
+            } else {
+              flush(state)
+              const limit = Math.min(previous.length, current.length)
+              while (prefix < limit && previous.charCodeAt(prefix) === current.charCodeAt(prefix)) prefix += 1
+            }
+            if (prefix < current.length) queueSuffix(state, prefix, now)
+            continue
           }
+          if (!live) continue
+          const snapshot = collectEligible(root, null)
+          state = newState(root, snapshot)
           states.set(root, state)
-          if (existed) continue
-          const initial = root.textContent
-          if (initial.length > 0) queueSuffix(state, 0, now)
+          geometryObserver?.observe(root)
+          // Any newly tracked root with text already present (first chunk
+          // inserted together with the streaming attribute, or a reused root)
+          // starts in the ink pipeline too. Never expose a random first chunk
+          // natively and animate only later chunks.
+          if (snapshot.text.length > 0) queueSuffix(state, 0, now)
         }
-        for (const root of roots) {
-          const state = states.get(root)
-          if (!state) continue
-          const current = root.textContent
-          if (current === state.lastText) continue
-          const previous = state.lastText
-          state.lastText = current
-          let prefix = 0
-          if (current.startsWith(previous)) {
-            prefix = previous.length
-          } else {
-            flush(state)
-            const limit = Math.min(previous.length, current.length)
-            while (prefix < limit && previous.charCodeAt(prefix) === current.charCodeAt(prefix)) prefix += 1
-          }
-          if (prefix < current.length) queueSuffix(state, prefix, now)
-        }
+        // Reflow moved native glyphs (wrap, bold closure, code layout):
+        // keep every still-fading clone exactly on its current native box.
+        syncInkRoots(batch.keys())
       }
-      for (const root of Array.from(doc.querySelectorAll('div[data-streaming="true"]')).filter(isRoot)) {
-        knownRoots.add(root)
-        states.set(root, {
-          root, lastText: root.textContent, tasks: new Set(),
-          nextAt: 0, layer: null, changedPosition: false, sourceStyle: null,
+      const startedAt = win.performance?.now?.() ?? Date.now()
+      for (const root of discoverInkRoots()) {
+        const snapshot = collectEligible(root, null)
+        const state = newState(root, snapshot)
+        states.set(root, state)
+        geometryObserver?.observe(root)
+        if (snapshot.text.length > 0) queueSuffix(state, 0, startedAt)
+      }
+      if (typeof win.ResizeObserver === 'function') {
+        geometryObserver = new win.ResizeObserver((entries) => {
+          syncInkRoots(entries.map(entry => entry.target))
         })
+        for (const state of states.values()) geometryObserver.observe(state.root)
       }
-      const observer = new win.MutationObserver(process)
+      try {
+        win.document.fonts?.ready?.then?.(() => {
+          if (!disposed) syncAllInkGeometry()
+        })
+      } catch { /* fonts API optional */ }
+      const observer = new win.MutationObserver(onMutations)
       observer.observe(doc.body, {
-        subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-streaming'],
+        subtree: true, childList: true, characterData: true, characterDataOldValue: true,
+        attributes: true, attributeFilter: ['data-streaming', 'class', 'style'],
       })
-      return {
+      const controller = {
         dispose() {
           if (disposed) return
           disposed = true
           observer.disconnect()
+          geometryObserver?.disconnect()
+          geometryObserver = null
           for (const state of states.values()) flush(state)
           states.clear()
           activeRanges.clear()
-          syncHighlight()
+          pendingHighlight = null
+          win.CSS.highlights.delete('bsg-stream-ink-pending')
+          doc.documentElement.removeAttribute('data-bsg-ink-active')
+          if (win.__bsgStreamingInk?.controller === controller) delete win.__bsgStreamingInk
         },
+      }
+      return controller
+    }
+    /**
+     * Hot-reload bridge: when this module is re-evaluated by the plugin HMR,
+     * the previous controller is retired and the new build starts at once,
+     * even though the already-mounted apply() will not re-run new effects.
+     * The regular ctx.effect below adopts this instance in production.
+     */
+    function armStreamingInkAuto(win) {
+      if (!win?.document?.body) return
+      try {
+        // HMR preserves the previously injected <style>; refresh its body so
+        // new selectors do not lag behind the freshly evaluated controller.
+        const style = win.document.querySelector?.('style[data-bsg-style]')
+        if (style !== null && style !== undefined) style.textContent = CSS_TEXT
+        win.__bsgStreamingInk?.controller?.dispose?.()
+        delete win.__bsgStreamingInk
+        win.__bsgStreamingInk = { controller: installStreamingInk(win), auto: true, claimed: false, retired: false }
+      } catch {
+        // Streaming enhancement must never prevent the plugin from loading.
+        delete win.__bsgStreamingInk
       }
     }
 
@@ -1819,14 +2320,40 @@ span[data-state="ongoing"] > span:first-child { color: var(--dsw-alias-label-ter
 }
 /* Streaming ink: pending native glyphs are transparent while matching
    overlay glyphs fade in word-by-word / character-by-character. */
-.bsg-stream-ink-layer { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 20; }
+.bsg-stream-ink-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
 .bsg-stream-ink { position: absolute; display: block; margin: 0; padding: 0; border: 0; background: transparent; white-space: pre; pointer-events: none; }
 .bsg-stream-ink::before { content: attr(data-bsg-ink); }
 ::highlight(bsg-stream-ink-pending) {
   color: transparent !important;
   -webkit-text-fill-color: transparent !important;
+  -webkit-text-stroke-color: transparent !important;
   text-decoration-color: transparent !important;
   text-shadow: none !important;
+}
+/* TextShimmer paints a second aria-hidden copy for its moving highlight.
+   While our parallel ink owns the primary text, retire that duplicate so a
+   newly-arrived summary cannot show a ghost copy beneath the fading overlay. */
+[data-shimmer][data-bsg-ink-host] > [aria-hidden="true"] {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+/* Pure fade for streamed process rows: keep the host's animated sweep
+   decoration hidden for its whole lifetime. Semantic colors and final-answer
+   syntax highlighting are untouched; there is no third "sweep" phase after
+   our opacity fade completes. */
+html[data-bsg-ink-active] [data-variant="think"] [data-shimmer] > [aria-hidden="true"],
+html[data-bsg-ink-active] [data-variant="others"] [data-shimmer] > [aria-hidden="true"],
+html[data-bsg-ink-active] [data-process-activity] [data-shimmer] > [aria-hidden="true"],
+html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="true"] {
+  display: none !important;
+}
+/* Antigravity ends its transcript with a 48px blank block above the composer.
+   DSH's chat scroller only has 16px bottom padding, leaving the final line
+   tight against the docked input. Keep the same breathing room here; it is
+   part of the scrollable transcript, so the last message can settle above
+   the composer instead of sitting against its gradient. */
+[data-conversation-scroll] [data-conversation-overscroll="none"] > [class*="_scroll"] {
+  padding-bottom: 48px !important;
 }
 .bsg-session-underline::after {
   content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 42%; border-radius: inherit;
@@ -4110,13 +4637,33 @@ span[data-state="ongoing"] > span:first-child { color: var(--dsw-alias-label-ter
         return () => settings.dispose()
       }, 'bettersidebar-groups: settings content reveal')
       ctx.effect(() => {
-        const streamingInk = installStreamingInk(window)
-        return () => streamingInk.dispose()
+        const auto = window.__bsgStreamingInk
+        let streamingInk
+        if (auto?.auto === true && auto.claimed === false && auto.retired === false) {
+          auto.claimed = true
+          streamingInk = auto.controller
+        } else {
+          streamingInk = installStreamingInk(window)
+        }
+        return () => {
+          streamingInk.dispose()
+          const live = window.__bsgStreamingInk
+          if (auto !== undefined && live === auto) {
+            auto.retired = true
+            delete window.__bsgStreamingInk
+          } else if (live?.auto === true && live.claimed === false && live.retired === false) {
+            // Module HMR installed a replacement but its apply never claimed it.
+            live.retired = true
+            live.controller.dispose()
+            delete window.__bsgStreamingInk
+          }
+        }
       }, 'bettersidebar-groups: streaming ink reveal')
 
       ctx.effect(() => () => { /* store lives with the plugin instance; React cleans its DOM */ }, 'bettersidebar-groups: lifetime')
     }
 
+    armStreamingInkAuto(typeof window === 'undefined' ? null : window)
     return {
       inject,
       apply,
@@ -4136,7 +4683,7 @@ span[data-state="ongoing"] > span:first-child { color: var(--dsw-alias-label-ter
         installSettingsTransitions,
         installStreamingInk,
         streamInkUnits,
-        streamInkGap,
+        streamInkClaimDelays,
         normalizePersisted,
         createGroupStore,
         groupOfWorkspace,
