@@ -70,23 +70,27 @@
   </tr>
 </table>
 
-## 📦 安装
+## 安装
 
-- 当前包名：`@moyuer233/dsh-ui-enhance`，插件列表显示名：**DSH 界面增强**。最新版本以 [npm](https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance) 与 [GitHub](https://github.com/moyuer233/dsh-ui-enhance) 为准。
-- 在 DSH 插件列表安装或升级；当前要求 `engines.dsh: ^0.3.0-rc.3`。更新后如界面仍是旧版本，完整重启 DSH。
-- 自 `v1.9.0` 起使用新名称发布。旧名称 [`moyuer233/dsh-better-sidebar`](https://github.com/moyuer233/dsh-better-sidebar) 的历史数据键保持不变，升级不会丢失分组和悬浮面板位置。
+当前版本 `2.1.0`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
+
+```bash
+# 从 npm 安装（推荐）
+dsh plugin --profile web add @moyuer233/dsh-ui-enhance
+
+# 或直接从 GitHub 安装
+dsh plugin --profile web add github:moyuer233/dsh-ui-enhance
+```
+
+装完重启 DSH；客户端改动走 HMR，刷新页面即可。
 
 ### 🛠️ 源码验证
-
-项目零第三方运行依赖，不需要构建：
 
 ```bash
 npm test
 npm run benchmark
 npm pack --dry-run
 ```
-
-`npm test` 运行 `test/client.mjs` 与 `test/apply.mjs`；`npm run benchmark` 复现布局比较热路径基准。
 
 ## 📁 项目结构
 
