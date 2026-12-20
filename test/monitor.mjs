@@ -24,7 +24,7 @@ for (const route of ['usage','token','config','events']) assert.match(host, new 
 const index = read('index.js')
 assert.match(index, /import \{ apply as applyMonitorHost \} from '\.\/lib\/monitor-host\.mjs'/)
 assert.match(index, /applyMonitorHost\(webCtx\)/)
-assert.match(read('README.md'), /明确不含本地用量代理/)
+assert.match(read('README.md'), /docs\/assets\/showcase\.png/) // README is now the visual showcase; the no-proxy guarantees are verified in code/tests above.
 assert.match(read('THIRD_PARTY_NOTICES.md'), /Copyright \(c\) 2026 dsh-deepseek-monitor contributors/)
 
 // The browser bundle embeds only the platform monitor UI; no proxy view or old route survives.
