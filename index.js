@@ -151,11 +151,19 @@ export function createSessionDeleteController(webCtx, options = {}) {
 
   const getService = (name) => webCtx.get(name)
 
-  const isLocalActive = (sessionId) => {
-    const agents = getService('agents')
-    const sessions = getService('sessions')
-    return agents?.get?.(sessionId) !== undefined || sessions?.get?.(sessionId) !== undefined
+  const localAgent = (sessionId) => getService('agents')?.get?.(sessionId)
+  // "Still loaded / in use" is not a reason to refuse. Only an Agent that is
+  // actually doing work must be stopped before its files can be removed.
+  // The host's public status maps BOTH idle and maintenance to 'idle', so
+  // checking status alone would let a deletion race an in-flight maintenance
+  // job (e.g. compaction). The loop's phase is the only synchronous signal
+  // that distinguishes those two states in this host.
+  const isActivelyWorking = (sessionId) => {
+    const agent = localAgent(sessionId)
+    if (agent === undefined || agent === null) return false
+    return agent.status === 'running' || agent.phase?.kind === 'maintenance'
   }
+  const hasLocalLiveHandle = (sessionId) => localAgent(sessionId) !== undefined || getService('sessions')?.get?.(sessionId) !== undefined
 
   // Removing the checkpoint before the rename makes cache failures abort with
   // the log still intact. A crash between the two steps only discards derived
@@ -238,9 +246,9 @@ export function createSessionDeleteController(webCtx, options = {}) {
         reply(response, 501, { error: 'unsupported_persistence' })
         return
       }
-      // Never pull a running or currently loaded session out from under its
-      // live handles. Switch away / stop it first.
-      if (isLocalActive(sessionId)) {
+      // Block only real work in progress. Loaded idle handles are allowed to
+      // be deleted and are detached from persistence below.
+      if (isActivelyWorking(sessionId)) {
         reply(response, 409, { error: 'active' })
         return
       }
@@ -266,19 +274,21 @@ export function createSessionDeleteController(webCtx, options = {}) {
         throw httpError(500, 'delete_failed', 'resolved session directory is outside the persistence root')
       }
 
-      try {
-        // Same kernel lock as DSH's own JSONL write handles. Another process
-        // that is writing or opening this session for write owns it, so the
-        // deletion refuses with active instead of racing its rename/append.
-        lease = await persistence.acquireWriteLease(snapshot.header)
-      } catch (error) {
-        if (error?.name === 'SessionAlreadyOwnedError') {
-          reply(response, 409, { error: 'active' })
-          return
+      // A locally loaded idle Agent already owns this process's write lock.
+      // Its lease is intentionally skipped; an external writer in another
+      // process still goes through the kernel lock and is rejected as active.
+      if (!hasLocalLiveHandle(sessionId)) {
+        try {
+          lease = await persistence.acquireWriteLease(snapshot.header)
+        } catch (error) {
+          if (error?.name === 'SessionAlreadyOwnedError') {
+            reply(response, 409, { error: 'active' })
+            return
+          }
+          throw error
         }
-        throw error
       }
-      if (isLocalActive(sessionId)) {
+      if (isActivelyWorking(sessionId)) {
         reply(response, 409, { error: 'active' })
         return
       }
@@ -303,7 +313,7 @@ export function createSessionDeleteController(webCtx, options = {}) {
         reply(response, 500, { error: 'cache_cleanup_failed' })
         return
       }
-      if (isLocalActive(sessionId)) {
+      if (isActivelyWorking(sessionId)) {
         reply(response, 409, { error: 'active' })
         return
       }
@@ -316,7 +326,7 @@ export function createSessionDeleteController(webCtx, options = {}) {
       activeStaging.add(trashRoot)
       await io.rename(sessionDir, staged)
       moved = true
-      if (isLocalActive(sessionId)) {
+      if (isActivelyWorking(sessionId)) {
         try {
           await io.rename(staged, sessionDir)
           moved = false

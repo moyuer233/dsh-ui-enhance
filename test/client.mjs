@@ -20,7 +20,7 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, ENHANCE_VERSION, ENHANCE_REPO_URL, ENHANCE_FEEDBACK_URL, FEATURE_DEFS, FEATURE_STORAGE_KEY, normalizeHostLocale, featureEnabled, setFeatureEnabled, openEnhanceSettings, installEnhanceRightSidebar, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, paintGuideNodes, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
 } = plugin.__test
 
@@ -752,7 +752,7 @@ assert.deepEqual(railGlyphKeyframes(
 assert.equal(railGlyphKeyframes({ left: 2, top: 3, width: 22, height: 22 }, { left: 2, top: 3, width: 22, height: 22 }), null)
 assert.equal(railGlyphKeyframes({ left: 0, top: 0, width: 0, height: 0 }, { left: 0, top: 0, width: 22, height: 22 }), null)
 assert.match(CSS_TEXT, /\[data-bsg-rail\] \[class\*="_panelGlyph"\],\s*html\[data-windows-titlebar\] \[data-bsg-rail\] \[data-sidebar-toggle\]\s*\{[^}]*transform-origin:\s*center;[^}]*will-change:\s*transform;/s)
-assert.match(SOURCE, /if \(!reducedNavMotion\(\)\) animateRailTransition\(previousPose, pose, collapsed\)/)
+assert.match(SOURCE, /if \(featureEnabled\('railAnimation'\) && !reducedNavMotion\(\)\) animateRailTransition\(previousPose, pose, collapsed\)/)
 assert.match(SOURCE, /if \(after\.toggle\) fly\(before\.toggle, after\.toggle\)/)
 assert.match(SOURCE, /duration: RAIL_MOTION\.settleMs, delay: RAIL_MOTION\.settleDelayMs/)
 assert.match(SOURCE, /cancelRailAnimations\(\)[\s\S]*railCollapsed = null[\s\S]*railPose = null/)
@@ -1394,5 +1394,185 @@ assert.equal(streamInkBudgetAllows(1, 0, 1), true, 'a fresh small batch after bu
 assert.equal(Object.hasOwn(plugin.__test, 'desiredHeaderActionsWidth'), true)
 assert.equal(zh.toastSessionDeleteUnsupported, '当前会话存储后端不支持删除，仅支持默认 JSONL 持久化')
 assert.equal(en.toastSessionDeleteUnsupported, 'This storage backend does not support deletion; only the default JSONL persistence is supported')
+// Central settings: pages toggles persisted live (whale, balance, streaming ink).
+assert.deepEqual(FEATURE_DEFS.map(def => def.label), ['鲸鱼代码背景', '余额显示', '文字渐入'])
+assert.deepEqual(FEATURE_DEFS.map(def => def.id), ['whale', 'monitor', 'streamingInk'])
+assert.equal(featureEnabled('streamingInk'), true)
+assert.equal(featureEnabled('whale'), true)
+assert.equal(featureEnabled('monitor'), true)
+const featureStorage = memoryStorage()
+const previousLocalStorage = globalThis.localStorage
+globalThis.localStorage = featureStorage
+assert.equal(setFeatureEnabled('whale', false), true)
+assert.equal(featureEnabled('whale'), false)
+assert.deepEqual(JSON.parse(featureStorage.getItem(FEATURE_STORAGE_KEY)), { whale: false, monitor: true, streamingInk: true })
+assert.equal(setFeatureEnabled('monitor', false), true)
+assert.equal(featureEnabled('monitor'), false)
+assert.equal(setFeatureEnabled('unknown', false), false)
+assert.equal(setFeatureEnabled('whale', true), true)
+assert.equal(setFeatureEnabled('monitor', true), true)
+assert.equal(setFeatureEnabled('streamingInk', false), true)
+assert.equal(featureEnabled('streamingInk'), false)
+assert.deepEqual(JSON.parse(featureStorage.getItem(FEATURE_STORAGE_KEY)), { whale: true, monitor: true, streamingInk: false })
+assert.equal(setFeatureEnabled('streamingInk', true), true)
+assert.deepEqual(JSON.parse(featureStorage.getItem(FEATURE_STORAGE_KEY)), { whale: true, monitor: true, streamingInk: true })
+globalThis.localStorage = previousLocalStorage
+// Balance gear now opens the official right-sidebar tab. The tab type is
+// registered with a guide card and its body through the public slots API.
+const rightCalls = { effects: [], opened: [], registrations: [], slots: [], disposed: [] }
+const rightServices = {
+  sidebarRightTabs: { register(definition) { rightCalls.definition = definition; return () => { rightCalls.typeDisposed = true } } },
+  sidebarRight: {
+    openTab(kind) { rightCalls.opened.push(kind); rightCalls.expanded = true },
+    isExpanded() { return rightCalls.expanded === true },
+    toggleExpanded() { rightCalls.toggled = (rightCalls.toggled || 0) + 1; rightCalls.expanded = false },
+  },
+  slots: {
+    inject(name, callback) { rightCalls.slots.push(name); return callback() },
+    register(options, body) { rightCalls.registrations.push({ options, body }); return () => { rightCalls.disposed.push(options.name) } },
+  },
+  effect(setup) { const dispose = setup(); rightCalls.effects.push(dispose) },
+}
+installEnhanceRightSidebar({ inject(services, callback) { rightCalls.services = services; callback(rightServices) } })
+assert.deepEqual(rightCalls.services, ['slots', 'sidebarRightTabs', 'sidebarRight'])
+assert.equal(rightCalls.definition.id, '@moyuer233/dsh-ui-enhance/settings')
+assert.equal(rightCalls.definition.kind, 'ui-enhance-settings')
+assert.equal(rightCalls.definition.keepMounted, true)
+assert.equal(rightCalls.definition.title(), '界面增强设置')
+assert.equal(rightCalls.definition.guide.length, 1)
+assert.equal(rightCalls.definition.guide[0].title(), '界面增强设置')
+assert.match(rightCalls.definition.guide[0].description(), /鲸鱼代码背景.*余额显示/)
+assert.deepEqual(rightCalls.slots, ['sidebar.right.pane.tab', 'conversation.session.header.utilities'])
+assert.equal(rightCalls.registrations.length, 2)
+assert.deepEqual(rightCalls.registrations[0].options, { name: 'sidebar.right.pane.tab', key: '@moyuer233/dsh-ui-enhance/settings' })
+assert.equal(typeof rightCalls.registrations[0].body, 'function')
+// Settings entry sits immediately after the native Session-panel toggle (-10)
+// in the utilities slot, independent of the monitor's visibility or balance data.
+assert.deepEqual(rightCalls.registrations[1].options, { name: 'conversation.session.header.utilities', id: 'ui-enhance-settings', order: -9 })
+assert.equal(typeof rightCalls.registrations[1].body, 'function')
+assert.equal(openEnhanceSettings(), true)
+assert.deepEqual(rightCalls.opened, ['ui-enhance-settings'])
+// Second press while the right sidebar is expanded collapses it instead of
+// re-opening or revealing the settings tab.
+assert.equal(rightCalls.expanded, true)
+assert.equal(openEnhanceSettings(), true)
+assert.equal(rightCalls.toggled, 1)
+assert.equal(rightCalls.expanded, false)
+assert.deepEqual(rightCalls.opened, ['ui-enhance-settings'])
+// Once collapsed, the next press opens the settings tab again.
+assert.equal(openEnhanceSettings(), true)
+assert.equal(rightCalls.expanded, true)
+assert.deepEqual(rightCalls.opened, ['ui-enhance-settings', 'ui-enhance-settings'])
+assert.match(SOURCE, /if \(typeof navigation\.isExpanded === 'function' && navigation\.isExpanded\(\)\s*&& typeof navigation\.toggleExpanded === 'function'\) \{\s*navigation\.toggleExpanded\(\)\s*return true\s*\}/)
+for (const dispose of [...rightCalls.effects].reverse()) dispose()
+assert.equal(rightCalls.typeDisposed, true)
+assert.deepEqual(rightCalls.disposed, ['conversation.session.header.utilities', 'sidebar.right.pane.tab'])
+assert.equal(openEnhanceSettings(), false)
+assert.match(SOURCE, /if \(!embedded && !features\.monitor\) return null;/)
+assert.match(SOURCE, /if \(!cfg\.sidebar \|\| !features\.monitor\) return null;/)
+assert.match(SOURCE, /if \(embedded \|\| !features\.monitor \|\| !cfg\.lowBalanceAlert\)/)
+assert.doesNotMatch(SOURCE, /ref: gearRef/)
+assert.doesNotMatch(SOURCE, /if \(!openEnhanceSettingsTab\(\)\) togglePanel\("config"\)/)
+assert.match(SOURCE, /slots\.inject\('conversation\.session\.header\.utilities', \(\) => slots\.register\(\{\s*name: 'conversation\.session\.header\.utilities',\s*id: 'ui-enhance-settings',\s*order: -9,/)
+assert.match(SOURCE, /'data-bsg-settings-trigger': ''/)
+assert.match(CSS_TEXT, /\.bsg-settings-trigger\s*\{[^}]*width:\s*28px;[^}]*height:\s*28px;/s)
+// Header settings follows native toolbar conventions: the official outline
+// sliders glyph in the native Button, plus the host Tooltip (bottom, 500ms).
+assert.match(SOURCE, /primitives = require\('@deepseek-ai\/dsh-client-ui-primitives\/client'\) \?\? null/)
+assert.match(SOURCE, /h\(SlidersIcon, \{ size: 16 \}\)/)
+assert.match(SOURCE, /h\(Tooltip, \{ label, side: 'bottom', delayMs: 500 \}, trigger\)/)
+assert.doesNotMatch(SOURCE, /'aria-label': label, title: label, onClick: activate,/)
+assert.doesNotMatch(SOURCE, /M4 6h8M16 6h4|M4 6h8M12 12h8/)
+assert.match(SOURCE, /className: "bsg-rs-config"/)
+assert.match(SOURCE, /h\(MonitorSettings, \{ key: 'monitor-config', embedded: true \}\)/)
+// Balance advanced settings live under the balance item: hidden entirely while
+// balance display is off; when on, a collapsed › 高级 control reveals them inline.
+assert.match(SOURCE, /const \[balanceAdvancedOpen, setBalanceAdvancedOpen\] = useState\(false\)/)
+assert.match(SOURCE, /const balanceEnabled = features\.monitor !== false/)
+assert.match(SOURCE, /if \(def\.id === 'monitor' && !on\) setBalanceAdvancedOpen\(false\)/)
+assert.match(SOURCE, /def\.id === 'monitor' && balanceEnabled\s*\? h\('div', \{ className: 'bsg-rs-advanced' \+ \(balanceAdvancedOpen \? ' is-open' : ''\)/)
+// Every feature toggle is its own item; hairlines sit between items, so the
+// expanded balance options never swallow the separator before the next toggle.
+assert.match(SOURCE, /return h\('div', \{ key: def\.id, className: 'bsg-rs-feature', 'data-bsg-feature-item': def\.id \},/)
+assert.match(CSS_TEXT, /\.bsg-rs-feature \{ min-width: 0; \}\s*\.bsg-rs-feature \+ \.bsg-rs-feature \{ border-top: 1px solid/)
+assert.doesNotMatch(CSS_TEXT, /\.bsg-rs-toggle-row \+ \.bsg-rs-toggle-row/)
+assert.match(SOURCE, /onClick: \(\) => setBalanceAdvancedOpen\(open => !open\)/)
+assert.match(SOURCE, /h\('span', null, '高级'\)/)
+assert.match(SOURCE, /'aria-controls': 'bsg-rs-balance-advanced'/)
+assert.match(SOURCE, /balanceAdvancedOpen\s*\? h\('div', \{ id: 'bsg-rs-balance-advanced', className: 'bsg-rs-advanced-panel'/)
+assert.doesNotMatch(SOURCE, /className: 'bsg-rs-section bsg-rs-balance'/)
+assert.match(CSS_TEXT, /\.bsg-rs-section \{ margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; \}/)
+assert.match(CSS_TEXT, /\.bsg-rs-advanced-panel \{ margin: 3px 0 0; padding: 10px 0 4px; border-top:/)
+assert.match(CSS_TEXT, /\.bsg-rs-advanced\.is-open \.bsg-rs-chevron \{ transform: rotate\(90deg\); color: var\(--dsw-alias-label-secondary/)
+// About is its own section beneath the flat settings list, with working links.
+assert.equal(ENHANCE_VERSION, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
+assert.equal(ENHANCE_REPO_URL, 'https://github.com/moyuer233/dsh-ui-enhance')
+assert.equal(ENHANCE_FEEDBACK_URL, 'https://github.com/moyuer233/dsh-ui-enhance/issues/new')
+assert.doesNotMatch(SOURCE, /const \[aboutOpen, setAboutOpen\]/)
+assert.match(SOURCE, /h\('section', \{ className: 'bsg-rs-section bsg-rs-about', 'aria-label': '关于', 'data-bsg-about': '' \}/)
+assert.match(SOURCE, /h\('h2', \{ className: 'bsg-rs-section-title' \}, '关于'\)/)
+assert.ok(SOURCE.includes("['包名', '@moyuer233/dsh-ui-enhance'], ['版本', ENHANCE_VERSION], ['许可', 'MIT License']"))
+assert.match(SOURCE, /href: ENHANCE_FEEDBACK_URL, target: '_blank', rel: 'noopener noreferrer',\s*className: 'bsg-rs-link', 'data-bsg-feedback-link': ''/)
+assert.match(SOURCE, /href: ENHANCE_REPO_URL, target: '_blank', rel: 'noopener noreferrer',\s*className: 'bsg-rs-link', 'data-bsg-repo-link': ''/)
+assert.ok(SOURCE.includes("h('span', null, '反馈问题')"))
+assert.ok(SOURCE.includes("h('span', null, '仓库主页')"))
+assert.match(CSS_TEXT, /\.bsg-rs-section\.bsg-rs-about \{[^}]*margin: 18px 0 0; padding: 16px 2px 0; border: 0;[^}]*border-radius: 0;[^}]*background: transparent; box-shadow: none;/s)
+assert.match(CSS_TEXT, /\.bsg-rs-about-links \{ display: flex; flex-wrap: wrap; gap: 8px;/)
+// About shows only metadata and links: the long marketing description is gone.
+assert.doesNotMatch(SOURCE, /bsg-rs-about-desc|面向 DeepSeek Harness 的界面增强插件/)
+assert.doesNotMatch(CSS_TEXT, /\.bsg-rs-about-desc/)
+// Advanced text and its trailing chevron share the same left baseline as 余额显示.
+assert.ok(SOURCE.indexOf("h('span', null, '高级'),") < SOURCE.indexOf("h('span', { className: 'bsg-rs-chevron', 'aria-hidden': true },"))
+assert.match(CSS_TEXT, /\.bsg-rs-advanced-toggle \{[^}]*gap: 4px; margin: 0; padding: 5px 8px 5px 0;/s)
+assert.match(CSS_TEXT, /\.bsg-rs-chevron \{[^}]*width: 14px; height: 14px;/s)
+assert.match(CSS_TEXT, /\.bsg-rs-link \{[^}]*text-decoration: none;/s)
+// Star call-to-action sits at the end of About, linking to the repository.
+assert.equal(ENHANCE_VERSION, '2.6.1')
+assert.ok(SOURCE.includes("'觉得好用？点开下面的链接，在仓库右上角点 Star 支持一下：'"))
+assert.match(SOURCE, /className: 'bsg-rs-star', 'data-bsg-star-link': '', 'aria-label': '★ 点个 star'/)
+assert.ok(SOURCE.includes("h('span', { className: 'bsg-rs-star-glyph', 'aria-hidden': true }, '★')"))
+assert.ok(SOURCE.includes("h('span', null, '点个 star')"))
+assert.match(CSS_TEXT, /\.bsg-rs-star-cta \{[^}]*font-size:\s*12\.5px/s)
+assert.match(CSS_TEXT, /\.bsg-rs-star \{[^}]*border-radius:\s*10px;[^}]*text-decoration:\s*none;/s)
+assert.match(CSS_TEXT, /\.bsg-rs-star-glyph \{ color:\s*#f5b942;/)
+assert.match(CSS_TEXT, /\.bsg-rs-star:hover \{[^}]*transform:\s*translateY\(-1px\)/s)
+assert.match(CSS_TEXT, /\.bsg-rs-about-row dt \{[^}]*font-size:\s*12px/)
+assert.match(CSS_TEXT, /\.bsg-rs-about-row dd \{[^}]*overflow-wrap:\s*anywhere/)
+assert.match(SOURCE, /bindFeature\(ctx, 'whale', \(\) => installAmbientWhale\(window\)\)/)
+// Balance detail panel opens beside the mouse click, never under the whole metrics row.
+assert.match(SOURCE, /togglePanel\("detail", event\)/)
+assert.match(SOURCE, /const pointerX = Number\(event\?\.clientX\);\s*const pointerY = Number\(event\?\.clientY\);\s*if \(Number\.isFinite\(pointerX\)/)
+assert.match(SOURCE, /let left = pointerX \+ gap;\s*if \(left \+ width > window\.innerWidth - 8\) left = pointerX - gap - width;/)
+assert.match(SOURCE, /setAnchorPos\(\{ top, left: Math\.max\(8, left\) \}\)/)
+assert.match(SOURCE, /if \(def\.id === 'monitor' && !on\) setBalanceAdvancedOpen\(false\)/)
+assert.match(SOURCE, /useHostLocale\(\)/)
+assert.match(SOURCE, /const draftOptionsOf = \(options\) =>/)
+assert.match(SOURCE, /if \(workspaceId === undefined\) return createUngroupedSession\(options\)\.then\(id => id \?\? undefined\)/)
+assert.match(SOURCE, /conversation\.input\.requestDraftInitialization\(binding, draft\) !== 'blocked'/)
+assert.ok(zh.toastSessionDeleteActive.includes('正在工作'))
+assert.ok(en.toastSessionDeleteActive.includes('still working'))
+// Balance monitor language follows DSH live: no independent selector remains.
+assert.equal(normalizeHostLocale('zh'), 'zh')
+assert.equal(normalizeHostLocale('zh-CN'), 'zh')
+assert.equal(normalizeHostLocale('en'), 'en')
+assert.equal(normalizeHostLocale('en-US'), 'en')
+assert.equal(normalizeHostLocale('EN_gb'), 'en')
+assert.equal(normalizeHostLocale(undefined), 'zh')
+assert.equal((SOURCE.match(/const hostLocale = useHostLocale\(\)/g) || []).length, 3)
+assert.equal((SOURCE.match(/const tr = \(key\) => trKey\(hostLocale, key\)/g) || []).length, 2)
+assert.doesNotMatch(SOURCE, /updateCfg\("lang"/)
+assert.doesNotMatch(SOURCE, /\[\["zh", "中文"\], \["en", "English"\]\]/)
+assert.match(SOURCE, /hostLocaleSource = \{ subscribe: listener => ctx\.locale\.subscribe\(listener\), getLocale: \(\) => ctx\.locale\.getLocale\(\) \}/)
+assert.match(SOURCE, /exports\.__DsmUsageAction = DsmUsageAction;/)
+assert.match(CSS_TEXT, /\.bsg-rs-switch:has\(input:checked\)/)
+assert.match(CSS_TEXT, /\.bsg-rs-switch input:checked \+ \.bsg-rs-knob\s*\{\s*transform:\s*translateX\(16px\)/)
+assert.match(CSS_TEXT, /\.bsg-rs-settings\s*\{[^}]*overflow-y:\s*auto/)
+// Embedded balance settings stay on the form even when the user simply clicks
+// a heading or card inside the right sidebar; alerts remain owned by the header.
+assert.match(SOURCE, /if \(!open \|\| embedded\) return;/)
+assert.match(SOURCE, /if \(embedded \|\| !features\.monitor \|\| !cfg\.lowBalanceAlert\) \{\s*if \(!embedded\) setAlertOpen\(false\);\s*return;/)
+assert.match(CSS_TEXT, /\.bsg-rs-switch:has\(input:checked\)\s*\{[^}]*background:\s*var\(--dsw-alias-state-business-primary/)
+assert.doesNotMatch(SOURCE, /包括显示项、侧栏项目、语言/)
+assert.doesNotMatch(CSS_TEXT.match(/\.bsg-rs-switch:has\(input:checked\)\s*\{([^}]*)\}/)?.[1] || '', /--dsw-alias-brand-primary/)
 unsubscribe()
 console.log('client model tests passed:', notifications, 'store notifications')

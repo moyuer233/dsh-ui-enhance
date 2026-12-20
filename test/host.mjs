@@ -233,16 +233,41 @@ try {
     const localState = {}
     const web = createWebContext(new Map([
       ['sessionPersistence', makePersistence(local, localState)],
-      ['agents', { get: id => active.has(id) ? { id } : undefined }],
+      ['agents', { get: id => active.has(id) ? { id, status: 'idle' } : undefined }],
       ['sessions', { get: () => undefined }],
-      ['sessionProjectionCache', { table: { async delete() { throw new Error('must not run') } } }],
+      ['sessionProjectionCache', { table: { async delete(id) { assert.equal(id, local.sessionId); return true } } }],
     ]))
     const ctrl = createSessionDeleteController(web.proxy)
-    assert.equal((await invoke(ctrl.handler, { body: { sessionId: local.sessionId } })).status, 409)
-    assert.equal(await exists(local.artifact), true)
-    assert.equal(localState.leases, undefined)
+    const idleLoaded = await invoke(ctrl.handler, { body: { sessionId: local.sessionId } })
+    assert.equal(idleLoaded.status, 200, 'a loaded but idle Agent may be deleted')
+    assert.deepEqual(idleLoaded.body, { deleted: true, sessionId: local.sessionId, directories: 1 })
+    assert.equal(await exists(local.artifact), false)
+    assert.equal(localState.leases, undefined, 'the local handle owns its write lease, so deletion does not reacquire it')
     active.clear()
     ctrl.dispose()
+  }
+  {
+    const maintained = makeWorld('local-maintenance', { sessionId: 'local-maintenance-session' })
+    await maintained.create()
+    const maintenanceState = {}
+    const web = createWebContext(new Map([
+      ['sessionPersistence', makePersistence(maintained, maintenanceState)],
+      // The real host getter reports status:'idle' while phase.kind is
+      // 'maintenance' (compaction and other exclusive background work).
+      ['agents', { get: id => id === maintained.sessionId ? { id, status: 'idle', phase: { kind: 'maintenance' } } : undefined }],
+      ['sessions', { get: () => undefined }],
+      ['sessionProjectionCache', { table: { async delete() { throw new Error('must not clear cache while maintaining') } } }],
+    ]))
+    const ctrl = createSessionDeleteController(web.proxy)
+    try {
+      const res = await invoke(ctrl.handler, { body: { sessionId: maintained.sessionId } })
+      assert.equal(res.status, 409, 'maintenance work still counts as working')
+      assert.deepEqual(res.body, { error: 'active' })
+      assert.equal(await exists(maintained.artifact), true)
+      assert.equal(maintenanceState.leases, undefined, 'never acquires a lease against a local working handle')
+    } finally {
+      ctrl.dispose()
+    }
   }
   {
     const remote = makeWorld('remote-lease', { sessionId: 'remote-lease-session' })
@@ -271,7 +296,7 @@ try {
     const raceState = { onAcquire() { active.add(racing.sessionId) } }
     const web = createWebContext(new Map([
       ['sessionPersistence', makePersistence(racing, raceState)],
-      ['sessions', { get: id => active.has(id) ? { id } : undefined }],
+      ['agents', { get: id => active.has(id) ? { id, status: 'running' } : undefined }],
       ['sessionProjectionCache', { table: { async delete() { throw new Error('must not run') } } }],
     ]))
     const ctrl = createSessionDeleteController(web.proxy)
@@ -315,7 +340,7 @@ try {
     const state = {}
     const web = createWebContext(new Map([
       ['sessionPersistence', makePersistence(rolled, state)],
-      ['sessions', { get: id => active.has(id) ? { id } : undefined }],
+      ['agents', { get: id => active.has(id) ? { id, status: 'running' } : undefined }],
       ['sessionProjectionCache', { table: { async delete() { return true } } }],
     ]))
     const ctrl = createSessionDeleteController(web.proxy, { fs: rollbackFs })
@@ -507,7 +532,7 @@ try {
       const state = {}
       const web = createWebContext(new Map([
         ['sessionPersistence', makePersistence(broken, state)],
-        ['sessions', { get: id => active.has(id) ? { id } : undefined }],
+        ['agents', { get: id => active.has(id) ? { id, status: 'running' } : undefined }],
         ['sessionProjectionCache', { table: { async delete() { return true } } }],
       ]))
       const ctrl = createSessionDeleteController(web.proxy, { fs: failingFs })

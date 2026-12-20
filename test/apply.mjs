@@ -37,12 +37,15 @@ storage.setItem(STORAGE_KEY, JSON.stringify({
   assignments: { w1: 'g1', w2: 'g1' },
 }))
 
+const conversationStub = { input: { requestDraftInitialization(binding, options) { draftRequests.push({ binding, options }); return draftInitResult } } }
 const menus = new Map()
 const notices = []
 const deleteRequests = []
 const createdSessions = []
 const openedSessions = []
 const nativeStarts = []
+const draftRequests = []
+let draftInitResult = 'initialized'
 let workspaceItems = []
 let sessionList = { byId: {} }
 let createImpl = null
@@ -56,6 +59,7 @@ window.fetch = async (url, options) => {
 const slotEntries = []
 const disposers = []
 const ctx = {
+  get(name) { return name === 'conversation' ? conversationStub : undefined },
   effect(fn) {
     const dispose = fn()
     if (typeof dispose === 'function') disposers.push(dispose)
@@ -75,6 +79,7 @@ const ctx = {
   },
   sessions: {
     list: { getSnapshot() { return sessionList } },
+    binding(id) { return id === 'session-ungrouped-1' ? { sessionId: id } : undefined },
     async create(request) {
       createdSessions.push(request)
       if (createImpl !== null) return await createImpl(request)
@@ -138,7 +143,7 @@ const runtimeCtx = guardContext({
   },
 }, allowedServices)
 plugin.apply(runtimeCtx)
-assert.deepEqual(injectionRequests, [['sessions', 'uiWorkspace']], 'optional session services are requested through ctx.inject')
+assert.deepEqual(injectionRequests, [['slots', 'sidebarRightTabs', 'sidebarRight'], ['sessions', 'uiWorkspace']], 'right-sidebar settings and optional session services are requested through ctx.inject')
 assert.throws(() => runtimeCtx.sessions, /cannot get property "sessions" without inject/)
 assert.throws(() => runtimeCtx.uiWorkspace, /cannot get property "uiWorkspace" without inject/)
 
@@ -277,13 +282,29 @@ ctx.uiWorkspace.startSession()
 await new Promise(resolve => setTimeout(resolve, 0))
 assert.deepEqual(createdSessions, [{}, {}])
 assert.equal(nativeStarts.length, 0)
-// agentPreset is forwarded to host session.create; draft options keep native
-// UiWorkspace behavior instead of being silently discarded.
+// agentPreset is forwarded to host session.create; prompt/replace draft
+// options must also stay workspace-less instead of reaching the host's
+// "choose a workspace" rejection path when no explicit workspace is given.
 await ctx.uiWorkspace.startSession(undefined, { agentPreset: 'preset-2' })
 assert.deepEqual(createdSessions, [{}, {}, { agentPreset: 'preset-2' }])
-ctx.uiWorkspace.startSession(undefined, { prompt: 'draft text', clearPreviousDraft: true })
-assert.deepEqual(nativeStarts.at(-1), [undefined, { prompt: 'draft text', clearPreviousDraft: true }])
-ctx.uiWorkspace.startSession('w1', { agentPreset: 'p1' })
+draftRequests.length = 0
+assert.equal(await ctx.uiWorkspace.startSession(undefined, { prompt: 'draft text', clearPreviousDraft: true }), 'session-ungrouped-1')
+assert.equal(nativeStarts.length, 0, 'prompt-bearing workspace-less new conversation never falls through to native workspaceRequired')
+assert.deepEqual(createdSessions, [{}, {}, { agentPreset: 'preset-2' }, {}])
+assert.deepEqual(openedSessions, ['session-ungrouped-1', 'session-ungrouped-1', 'session-ungrouped-1', 'session-ungrouped-1'])
+assert.deepEqual(draftRequests, [{ binding: { sessionId: 'session-ungrouped-1' }, options: { prompt: 'draft text', clearPreviousDraft: true } }])
+draftRequests.length = 0
+assert.equal(await ctx.uiWorkspace.startSession(undefined, { prompt: 'queued text', whenDraftExists: 'append', agentPreset: 'preset-3' }), 'session-ungrouped-1')
+assert.deepEqual(createdSessions.at(-1), { agentPreset: 'preset-3' })
+assert.deepEqual(draftRequests.at(-1), { binding: { sessionId: 'session-ungrouped-1' }, options: { prompt: 'queued text', whenDraftExists: 'append' } })
+draftRequests.length = 0
+draftInitResult = 'blocked'
+assert.equal(await ctx.uiWorkspace.startSession(undefined, { prompt: 'blocked text' }), 'session-ungrouped-1')
+assert.equal(notices.at(-1).message, '未分组会话已创建，但初始草稿未能载入，请直接输入内容')
+assert.equal(notices.at(-1).success, false)
+draftInitResult = 'initialized'
+draftRequests.length = 0
+await ctx.uiWorkspace.startSession('w1', { agentPreset: 'p1' })
 assert.deepEqual(nativeStarts.at(-1), ['w1', { agentPreset: 'p1' }])
 // F3/F4/F5/F10: ungrouped creation from any panel, host-authoritative blank
 // reuse, preset projection, cwd-conflict fallback, external cancellation and
@@ -592,7 +613,7 @@ try {
   assert.equal(failedConfirms, 1)
   assert.equal(closedAfterError, 0, 'server-side failures keep the dialog open')
   renderDialog(errorProps)
-  assert.match(textNodes(hookState.tree), /会话仍在使用中/)
+  assert.match(textNodes(hookState.tree), /会话正在工作中/)
   buttons = findAll(hookState.tree, node => node.type === 'button')
   buttons.find(button => String(button.props.className).includes('bsg-btn--outline')).props.onClick()
   assert.equal(closedAfterError, 1, 'Cancel closes a non-busy dialog')

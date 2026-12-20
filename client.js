@@ -21,9 +21,104 @@ window.__ModuleLoader__.load({
     } = React
     const h = React.createElement
 
+    // ---------------------------------------------------------------------
+    // Central feature preferences (right-sidebar settings tab + live wiring)
+    // ---------------------------------------------------------------------
+    const ENHANCE_VERSION = '2.6.1'
+    const ENHANCE_REPO_URL = 'https://github.com/moyuer233/dsh-ui-enhance'
+    const ENHANCE_FEEDBACK_URL = ENHANCE_REPO_URL + '/issues/new'
+    const FEATURE_STORAGE_KEY = 'dsh.bettersidebar.features.v1'
+    const FEATURE_DEFS = Object.freeze([
+      { id: 'whale', label: '鲸鱼代码背景', desc: '在任意页面背景随机播放点阵鲸鱼；关闭后立即停止并移除背景图层。' },
+      { id: 'monitor', label: '余额显示', desc: '在会话头部和左侧栏底部显示 DeepSeek 余额、Token 与费用，并启用余额不足提醒。' },
+      { id: 'streamingInk', label: '文字渐入', desc: '回答与过程新增文字以墨迹渐入显示；关闭后直接使用宿主原生文本显示。' },
+    ])
+    const FEATURE_IDS = Object.freeze(FEATURE_DEFS.map(def => def.id))
+    const defaultFeatureState = () => Object.fromEntries(FEATURE_IDS.map(id => [id, true]))
+    const readFeatureState = () => {
+      const fallback = defaultFeatureState()
+      try {
+        const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(FEATURE_STORAGE_KEY)
+        if (!raw) return fallback
+        const saved = JSON.parse(raw)
+        for (const id of FEATURE_IDS) if (saved && saved[id] === false) fallback[id] = false
+      } catch { /* private mode or corrupt storage keeps thoughtful defaults */ }
+      return fallback
+    }
+    let featureState = readFeatureState()
+    const featureListeners = new Set()
+    const featureSnapshot = () => featureState
+    const subscribeFeatures = (listener) => {
+      if (typeof listener !== 'function') return () => {}
+      featureListeners.add(listener)
+      return () => featureListeners.delete(listener)
+    }
+    const featureEnabled = (id) => featureState[id] !== false
+    const useFeatures = () => useSyncExternalStore(subscribeFeatures, featureSnapshot, featureSnapshot)
+    const syncFeatureDom = () => {
+      try {
+        if (typeof document === 'undefined' || !document.documentElement) return
+        for (const id of FEATURE_IDS) {
+          document.documentElement.setAttribute('data-bsg-feature-' + id.replace(/[A-Z]/g, ch => '-' + ch.toLowerCase()), featureEnabled(id) ? 'on' : 'off')
+        }
+      } catch { /* decorative state only */ }
+    }
+    const setFeatureEnabled = (id, enabled) => {
+      if (!FEATURE_IDS.includes(id)) return false
+      const next = enabled !== false
+      if (featureEnabled(id) === next) return true
+      featureState = { ...featureState, [id]: next }
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(FEATURE_STORAGE_KEY, JSON.stringify(featureState))
+      } catch { /* live state still applies for this window */ }
+      syncFeatureDom()
+      for (const listener of [...featureListeners]) {
+        try { listener() } catch { /* one consumer must not starve the rest */ }
+      }
+      return true
+    }
+    const bindFeature = (ctx, id, start, label) => {
+      ctx.effect(() => {
+        let controller = null
+        let active = false
+        const sync = () => {
+          const wanted = featureEnabled(id)
+          if (wanted === active) return
+          active = wanted
+          if (wanted) {
+            try { controller = start() } catch (error) { controller = null; console.warn('ui-enhance: could not start ' + id, error) }
+          } else {
+            try { controller?.dispose?.() } catch { /* already released */ }
+            controller = null
+          }
+        }
+        const unsubscribe = subscribeFeatures(sync)
+        sync()
+        return () => {
+          unsubscribe()
+          try { controller?.dispose?.() } catch { /* already released */ }
+          controller = null
+        }
+      }, 'bettersidebar-groups: feature ' + (label || id))
+    }
+    // Filled by the official right-sidebar tab registration. The balance gear
+    // calls this instead of opening its old header-anchored popup.
+    let openEnhanceSettingsTab = () => false
+    const ENHANCE_SETTINGS_KIND = 'ui-enhance-settings'
+    const ENHANCE_SETTINGS_ID = '@moyuer233/dsh-ui-enhance/settings'
+
     // Integrated DeepSeek monitor browser half (from moyuer233/dsh-deepseek-monitor, MIT).
     // Keeps balance / token / cost panels, config, alerts and native top-up.
     // The optional local usage proxy and its detail/stats panel are intentionally absent.
+    // DSH's own locale is the single source of truth for the integrated monitor.
+    // installIntegratedMonitor binds this bridge to the host's reactive locale
+    // service; the standalone monitor factory keeps Chinese as a safe fallback.
+    let hostLocaleSource = { subscribe: () => () => {}, getLocale: () => 'zh' }
+    const normalizeHostLocale = (value) => /^\s*en(?:[-_]|$)/i.test(String(value || '')) ? 'en' : 'zh'
+    const subscribeHostLocale = (listener) => hostLocaleSource.subscribe(listener)
+    const snapshotHostLocale = () => normalizeHostLocale(hostLocaleSource.getLocale())
+    const useHostLocale = () => useSyncExternalStore(subscribeHostLocale, snapshotHostLocale, snapshotHostLocale)
+
     function createIntegratedMonitorPlugin(require) {
 var module = { exports: {} };
 		var exports = module.exports;
@@ -768,7 +863,9 @@ var module = { exports: {} };
 				transition: "background .15s"
 			},
 			switchOn: {
-				background: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))"
+				// brand-primary is a foreground token (white in dark themes); use the
+				// blue business accent so the white knob stays visible when checked.
+				background: "var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor)))"
 			},
 			knob: {
 				position: "absolute",
@@ -1381,10 +1478,14 @@ var module = { exports: {} };
 
 		//#region 1) 会话头部（横向信息段 + 齿轮配置）
 		function DsmUsageAction(props) {
+			props = props || {};
+			const embedded = props.embedded === true;
+			const features = useFeatures();
 			const { data, reload } = useDsmUsage();
-			const [open, setOpen] = react.useState(null); // null | "detail" | "config"
+			const [open, setOpen] = react.useState(embedded ? "config" : null); // null | "detail" | "config"
 			const cfg = useCfg();
-			const tr = (key) => trKey(cfg.lang, key);
+			const hostLocale = useHostLocale();
+			const tr = (key) => trKey(hostLocale, key);
 			const rootRef = react.useRef(null);
 			const popoverRef = react.useRef(null);
 			const gearRef = react.useRef(null);
@@ -1595,18 +1696,30 @@ var module = { exports: {} };
 					)
 				);
 
-			const togglePanel = (which) => {
+			const togglePanel = (which, event) => {
 				if (open === which) {
 					setOpen(null);
 					return;
 				}
-				const el = gearRef.current || rootRef.current;
-				if (el) {
-					const r = el.getBoundingClientRect();
-					setAnchorPos({
-						top: r.bottom + 6,
-						left: Math.max(8, Math.min(r.left, window.innerWidth - 348))
-					});
+				const pointerX = Number(event?.clientX);
+				const pointerY = Number(event?.clientY);
+				if (Number.isFinite(pointerX) && Number.isFinite(pointerY) && (pointerX !== 0 || pointerY !== 0)) {
+					// Open beside the actual click, not under the whole metrics group.
+					const gap = 12;
+					const width = Math.min(340, Math.max(200, window.innerWidth - 16));
+					let left = pointerX + gap;
+					if (left + width > window.innerWidth - 8) left = pointerX - gap - width;
+					const top = Math.max(8, Math.min(pointerY + gap, window.innerHeight - 96));
+					setAnchorPos({ top, left: Math.max(8, left) });
+				} else {
+					const el = gearRef.current || rootRef.current;
+					if (el) {
+						const r = el.getBoundingClientRect();
+						setAnchorPos({
+							top: r.bottom + 6,
+							left: Math.max(8, Math.min(r.left, window.innerWidth - 348))
+						});
+					}
 				}
 				setOpen(which);
 			};
@@ -1622,7 +1735,9 @@ var module = { exports: {} };
 			}, []);
 
 			react.useEffect(() => {
-				if (!open) return;
+				// Embedded in the right sidebar: it is permanently the settings page,
+				// so outside pointerdowns must never flip it back to the header row.
+				if (!open || embedded) return;
 				const handler = (ev) => {
 					if (ev.target instanceof Node) {
 						const inTrigger = rootRef.current && rootRef.current.contains(ev.target);
@@ -1663,8 +1778,8 @@ var module = { exports: {} };
 			};
 			// 余额不足提醒：低于阈值弹一次，之后按「间隔」静默；余额回升到阈值以上自动解除静默。
 			react.useEffect(() => {
-				if (!cfg.lowBalanceAlert) {
-					setAlertOpen(false);
+				if (embedded || !features.monitor || !cfg.lowBalanceAlert) {
+					if (!embedded) setAlertOpen(false);
 					return;
 				}
 				if (!ok || !summary) return;
@@ -1696,9 +1811,11 @@ var module = { exports: {} };
 				cfg.lowBalanceAlert,
 				cfg.lowBalanceThreshold,
 				cfg.lowBalanceIntervalMin,
+				features.monitor,
 				alertState.lastShownAt,
 				alertState.mutedUntil
 			]);
+			if (!embedded && !features.monitor) return null;
 
 			const closeAlert = () => setAlertOpen(false);
 			const muteAlertToday = () => {
@@ -1757,9 +1874,9 @@ var module = { exports: {} };
 						dragging: !!headerDnd.drag && headerDnd.drag.key === s.key,
 						segRef: headerDnd.refFor(s.key),
 						onPointerDown: headerDnd.onPointerDown(s.key),
-						onClick: () => {
+						onClick: (event) => {
 							if (headerDnd.swallowClick()) return; // 长按拖过之后的那次 click 不再打开面板
-							togglePanel("detail");
+							togglePanel("detail", event);
 						}
 					})
 				),
@@ -1776,21 +1893,6 @@ var module = { exports: {} };
 						}
 					},
 					tr("open.platform.short")
-				),
-				react.createElement(
-					"button",
-					{
-						type: "button",
-						ref: gearRef,
-						style: { ...S.iconBtn, position: "relative" },
-						title: tr("config"),
-						"aria-label": tr("config"),
-						onClick: (e) => {
-							e.stopPropagation();
-							togglePanel("config");
-						}
-					},
-					"⚙",
 				)
 			);
 
@@ -1808,8 +1910,9 @@ var module = { exports: {} };
 				left: (anchorPos ? anchorPos.left : 8) + "px",
 				zIndex: 2147483000
 			};
-			const renderRoot = (popover) =>
-				react.createElement(
+			const renderRoot = (popover) => embedded
+				? react.createElement("div", { className: "bsg-rs-config", style: { padding: "2px 0" } }, popover, alertNode, topUpNode)
+				: react.createElement(
 					react.Fragment,
 					null,
 					react.createElement("div", { style: { position: "relative" }, ref: rootRef }, headerRow),
@@ -1909,38 +2012,6 @@ var module = { exports: {} };
 				react.createElement(
 					react.Fragment,
 					null,
-					react.createElement(
-						"div",
-						{ style: { display: "flex", alignItems: "center", gap: "6px", margin: "0 0 4px" } },
-						react.createElement(
-							"span",
-							{ style: { font: F.value, marginRight: "auto" } },
-							tr("cfg.lang")
-						),
-						[["zh", "中文"], ["en", "English"]].map(([code, label]) =>
-							react.createElement(
-								"button",
-								{
-									key: code,
-									type: "button",
-									style: {
-										...S.refreshBtn,
-										...(cfg.lang === code
-											? {
-													borderColor: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))",
-													color: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))"
-												}
-											: {})
-									},
-									onClick: (e) => {
-										e.stopPropagation();
-										updateCfg("lang", code);
-									}
-								},
-								label
-							)
-						)
-					),
 					// API Key 筛选：与平台页面的「API Key」下拉同口径。
 					// 默认「全部 Key」（与升级前语义一致），选了具体 Key 就只看那一个。
 					(() => {
@@ -2204,7 +2275,9 @@ var module = { exports: {} };
 		function DsmUsageSidebar(props) {
 			const { data } = useDsmUsage();
 			const cfg = useCfg();
-			const tr = (key) => trKey(cfg.lang, key);
+			const features = useFeatures();
+			const hostLocale = useHostLocale();
+			const tr = (key) => trKey(hostLocale, key);
 			// 侧边栏有自己的一套显示项与顺序（与头部解耦）；老配置缺字段时按头部推导
 			const sidebarDnd = useDragReorder({
 				order: () => sidebarOrderOf(cfg),
@@ -2212,7 +2285,7 @@ var module = { exports: {} };
 				onCommit: (next) => updateCfg("sidebarOrder", next),
 				axis: "y"
 			});
-			if (!cfg.sidebar) return null;
+			if (!cfg.sidebar || !features.monitor) return null;
 			const ok = data && data.ok === true;
 			const dotColor = !data
 				? "#888"
@@ -2323,6 +2396,7 @@ var module = { exports: {} };
 		//#endregion
 
 		exports.apply = apply;
+		exports.__DsmUsageAction = DsmUsageAction;
 		exports.__moveInOrder = moveInOrder;
 		exports.__balanceParts = balanceParts; // 供 test/client-test.mjs 做纯函数自检
 		exports.__buildLowBalanceAlert = buildLowBalanceAlert;
@@ -2339,6 +2413,9 @@ var module = { exports: {} };
     let integratedMonitorPlugin = null
     function installIntegratedMonitor(ctx) {
       if (typeof document === 'undefined') return
+      if (ctx?.locale && typeof ctx.locale.subscribe === 'function' && typeof ctx.locale.getLocale === 'function') {
+        hostLocaleSource = { subscribe: listener => ctx.locale.subscribe(listener), getLocale: () => ctx.locale.getLocale() }
+      }
       const reactDom = require('react-dom')
       const primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
       if (typeof reactDom?.createPortal !== 'function' || typeof primitives?.Modal !== 'function') return
@@ -2347,6 +2424,216 @@ var module = { exports: {} };
     }
 
 
+
+    // ---------------------------------------------------------------------
+    // Right-sidebar settings tab (official sidebarRightTabs + slots API)
+    // ---------------------------------------------------------------------
+    function EnhanceSettingsPanel() {
+      const features = useFeatures()
+      const [balanceAdvancedOpen, setBalanceAdvancedOpen] = useState(false)
+      const MonitorSettings = integratedMonitorPlugin?.__DsmUsageAction || null
+      return h('div', { className: 'bsg-rs-settings', 'data-bsg-settings-tab': '' },
+        h('header', { className: 'bsg-rs-hero' },
+          h('div', { className: 'bsg-rs-eyebrow' }, 'DSH 界面增强'),
+          h('h1', { className: 'bsg-rs-title' }, '设置'),
+          h('p', { className: 'bsg-rs-lead' }, '开关即时生效并自动保存；余额的详细选项按需展开。')
+        ),
+        h('section', { className: 'bsg-rs-section', 'aria-label': '功能开关' },
+          h('h2', { className: 'bsg-rs-section-title' }, '功能开关'),
+          FEATURE_DEFS.map(def => {
+            const balanceEnabled = features.monitor !== false
+            const row = h('label', { className: 'bsg-rs-toggle-row' },
+              h('span', { className: 'bsg-rs-copy' },
+                h('span', { className: 'bsg-rs-label' }, def.label),
+                h('span', { className: 'bsg-rs-desc' }, def.desc)
+              ),
+              h('span', { className: 'bsg-rs-switch' },
+                h('input', {
+                  type: 'checkbox', role: 'switch', checked: features[def.id] !== false,
+                  'aria-label': def.label, onChange: event => {
+                    const on = event.target.checked
+                    setFeatureEnabled(def.id, on)
+                    if (def.id === 'monitor' && !on) setBalanceAdvancedOpen(false)
+                  },
+                }),
+                h('span', { className: 'bsg-rs-knob', 'aria-hidden': true })
+              )
+            )
+            return h('div', { key: def.id, className: 'bsg-rs-feature', 'data-bsg-feature-item': def.id },
+              row,
+              def.id === 'monitor' && balanceEnabled
+                ? h('div', { className: 'bsg-rs-advanced' + (balanceAdvancedOpen ? ' is-open' : ''), 'data-bsg-balance-advanced': '' },
+                    h('button', {
+                      type: 'button', className: 'bsg-rs-advanced-toggle',
+                      'aria-expanded': balanceAdvancedOpen, 'aria-controls': 'bsg-rs-balance-advanced',
+                      onClick: () => setBalanceAdvancedOpen(open => !open),
+                    },
+                      h('span', null, '高级'),
+                      h('span', { className: 'bsg-rs-chevron', 'aria-hidden': true },
+                        h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+                          h('path', { d: 'M6 3.5 10.5 8 6 12.5' })
+                        )
+                      )
+                    ),
+                    balanceAdvancedOpen
+                      ? h('div', { id: 'bsg-rs-balance-advanced', className: 'bsg-rs-advanced-panel', 'aria-label': '高级余额设置' },
+                          MonitorSettings === null
+                            ? h('p', { className: 'bsg-rs-desc' }, '余额组件正在加载…')
+                            : h(MonitorSettings, { key: 'monitor-config', embedded: true })
+                        )
+                      : null
+                  )
+                : null
+            )
+          })
+        ),
+        h('section', { className: 'bsg-rs-section bsg-rs-about', 'aria-label': '关于', 'data-bsg-about': '' },
+          h('h2', { className: 'bsg-rs-section-title' }, '关于'),
+          h('div', { className: 'bsg-rs-about-body' },
+            h('p', { className: 'bsg-rs-about-name' }, 'DSH 界面增强'),
+            h('dl', { className: 'bsg-rs-about-list' },
+              [['包名', '@moyuer233/dsh-ui-enhance'], ['版本', ENHANCE_VERSION], ['许可', 'MIT License']].map(([term, value]) =>
+                h('div', { key: term, className: 'bsg-rs-about-row' }, h('dt', null, term), h('dd', null, value))
+              )
+            ),
+            h('div', { className: 'bsg-rs-about-links' },
+              h('a', {
+                href: ENHANCE_FEEDBACK_URL, target: '_blank', rel: 'noopener noreferrer',
+                className: 'bsg-rs-link', 'data-bsg-feedback-link': '',
+              },
+                h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                  h('path', { d: 'M2.5 3.2h11v7.6H7.2L4.1 13v-2.2H2.5V3.2z' }),
+                  h('path', { d: 'M5 5.7h6M5 8h4' })
+                ),
+                h('span', null, '反馈问题')
+              ),
+              h('a', {
+                href: ENHANCE_REPO_URL, target: '_blank', rel: 'noopener noreferrer',
+                className: 'bsg-rs-link', 'data-bsg-repo-link': '',
+              },
+                h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'currentColor', 'aria-hidden': 'true' },
+                  h('path', { d: 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.56 7.56 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z' })
+                ),
+                h('span', null, '仓库主页')
+              )
+            ),
+            h('p', { className: 'bsg-rs-star-cta' }, '觉得好用？点开下面的链接，在仓库右上角点 Star 支持一下：'),
+            h('a', {
+              href: ENHANCE_REPO_URL, target: '_blank', rel: 'noopener noreferrer',
+              className: 'bsg-rs-star', 'data-bsg-star-link': '', 'aria-label': '★ 点个 star',
+            },
+              h('span', { className: 'bsg-rs-star-glyph', 'aria-hidden': true }, '★'),
+              h('span', null, '点个 star')
+            )
+          )
+        )
+      )
+    }
+    /** Always-present header utility next to the native Session-panel toggle. */
+    function EnhanceSettingsButton() {
+      const hostLocale = useHostLocale()
+      const label = hostLocale === 'en' ? 'UI enhancement settings' : '界面增强设置'
+      let primitives = null
+      try { primitives = require('@deepseek-ai/dsh-client-ui-primitives/client') ?? null } catch { /* fallbacks below */ }
+      const Button = primitives?.Button ?? null
+      const Tooltip = primitives?.Tooltip ?? null
+      const SlidersIcon = primitives?.IconSlidersTwoOutlineRegular ?? null
+      const SettingsIcon = primitives?.IconSettingsOutlineRegular ?? null
+      // Match the native header utilities: official outline glyph at 16px,
+      // inside the native sm Button, with the same themed Tooltip (bottom,
+      // 500ms hover delay) used by the neighboring session-panel button.
+      const icon = SlidersIcon !== null
+        ? h(SlidersIcon, { size: 16 })
+        : SettingsIcon !== null
+          ? h(SettingsIcon, { size: 16 })
+          : h('svg', {
+              viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor',
+              strokeWidth: 1.4, strokeLinecap: 'round', 'aria-hidden': 'true',
+            },
+              h('path', { d: 'M2.5 4h11M2.5 8h11M2.5 12h11' }),
+              h('circle', { cx: 5.5, cy: 4, r: 1.6, fill: 'var(--dsw-alias-bg-layer-1, #18181b)' }),
+              h('circle', { cx: 10.5, cy: 8, r: 1.6, fill: 'var(--dsw-alias-bg-layer-1, #18181b)' }),
+              h('circle', { cx: 6.5, cy: 12, r: 1.6, fill: 'var(--dsw-alias-bg-layer-1, #18181b)' })
+            )
+      const activate = (event) => {
+        event?.stopPropagation?.()
+        openEnhanceSettingsTab()
+      }
+      let trigger
+      if (Button !== null) {
+        trigger = h(Button, {
+          size: 'sm', className: 'bsg-settings-trigger', 'data-bsg-settings-trigger': '',
+          'aria-label': label, onClick: activate,
+        }, icon)
+      } else {
+        trigger = h('button', {
+          type: 'button', className: 'bsg-settings-trigger', 'data-bsg-settings-trigger': '',
+          'aria-label': label, onClick: activate,
+        }, icon)
+      }
+      if (Tooltip !== null) {
+        return h(Tooltip, { label, side: 'bottom', delayMs: 500 }, trigger)
+      }
+      // Hosts without the primitives package still get an accessible fallback.
+      return h('span', { title: label }, trigger)
+    }
+    function installEnhanceRightSidebar(ctx) {
+      if (typeof ctx.inject !== 'function') return
+      try {
+        ctx.inject(['slots', 'sidebarRightTabs', 'sidebarRight'], (svc) => {
+          const tabs = svc.sidebarRightTabs
+          const navigation = svc.sidebarRight
+          const slots = svc.slots
+          if (!tabs || typeof tabs.register !== 'function' || !navigation || typeof navigation.openTab !== 'function'
+            || !slots || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return
+          svc.effect(() => tabs.register({
+            id: ENHANCE_SETTINGS_ID,
+            kind: ENHANCE_SETTINGS_KIND,
+            keepMounted: true,
+            title: () => '界面增强设置',
+            guide: [{
+              id: 'settings',
+              order: 45,
+              title: () => '界面增强设置',
+              description: () => '鲸鱼代码背景、余额显示与完整余额选项',
+            }],
+          }), 'bettersidebar-groups: right sidebar settings type')
+          svc.effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
+            name: 'sidebar.right.pane.tab',
+            key: ENHANCE_SETTINGS_ID,
+          }, EnhanceSettingsPanel)), 'bettersidebar-groups: right sidebar settings body')
+          // The settings entry lives beside the native Session-panel toggle in
+          // the conversation header utilities and is independent of monitor UI.
+          svc.effect(() => slots.inject('conversation.session.header.utilities', () => slots.register({
+            name: 'conversation.session.header.utilities',
+            id: 'ui-enhance-settings',
+            order: -9,
+          }, EnhanceSettingsButton)), 'bettersidebar-groups: header settings trigger')
+          const opener = () => {
+            try {
+              // Same button opens the settings tab and closes the already-open
+              // right sidebar: expanded state toggles, collapsed state reveals.
+              if (typeof navigation.isExpanded === 'function' && navigation.isExpanded()
+                && typeof navigation.toggleExpanded === 'function') {
+                navigation.toggleExpanded()
+                return true
+              }
+              navigation.openTab(ENHANCE_SETTINGS_KIND)
+              return true
+            } catch (error) {
+              console.warn('ui-enhance: right sidebar is unavailable, using legacy settings popup:', error)
+              return false
+            }
+          }
+          openEnhanceSettingsTab = opener
+          svc.effect(() => () => {
+            if (openEnhanceSettingsTab === opener) openEnhanceSettingsTab = () => false
+          }, 'bettersidebar-groups: right sidebar settings opener')
+        })
+      } catch (error) {
+        console.warn('ui-enhance: right sidebar settings unavailable:', error)
+      }
+    }
 
     const NS = 'bettersidebarGroups'
     const STORAGE_KEY = 'dsh.bettersidebar.workspace-groups.v1'
@@ -2377,6 +2664,7 @@ var module = { exports: {} };
       unarchiveGroup: '取消归档',
       dissolveGroup: '解散组',
       toastUngroupedFailed: '无法创建未分组会话',
+      toastUngroupedDraftFailed: '未分组会话已创建，但初始草稿未能载入，请直接输入内容',
       toastUngroupedOpenFailed: '会话已创建，但打开失败，请刷新后重试',
       deleteSession: '删除会话',
       untitledSession: '未命名会话',
@@ -2391,7 +2679,7 @@ var module = { exports: {} };
       toastSessionDeleteForbidden: '没有权限删除会话，请重新登录',
       toastSessionDeleteBusy: '该会话正在被另一个请求删除，请稍候',
       toastSessionDeleteTimeout: '删除耗时较长，请刷新页面确认结果',
-      toastSessionDeleteActive: '会话仍在使用中，请先停止或切换到其他会话后再删除',
+      toastSessionDeleteActive: '会话正在工作中，请先停止当前任务后再删除',
       toastSessionDeleteMissing: '找不到该会话的本地记录',
       moveOut: '移出分组',
       moveInto: '移入分组',
@@ -2440,6 +2728,7 @@ var module = { exports: {} };
       unarchiveGroup: 'Unarchive group',
       dissolveGroup: 'Dissolve group',
       toastUngroupedFailed: 'Could not create ungrouped conversation',
+      toastUngroupedDraftFailed: 'The ungrouped conversation was created, but its draft could not be initialized. Type your message directly.',
       toastUngroupedOpenFailed: 'The conversation was created but could not be opened. Refresh and try again.',
       deleteSession: 'Delete conversation',
       untitledSession: 'Untitled conversation',
@@ -2454,7 +2743,7 @@ var module = { exports: {} };
       toastSessionDeleteForbidden: 'You do not have permission to delete this conversation. Sign in again.',
       toastSessionDeleteBusy: 'This conversation is already being deleted by another request.',
       toastSessionDeleteTimeout: 'Deletion is taking longer than expected. Refresh to check the result.',
-      toastSessionDeleteActive: 'This conversation is still active. Stop it or switch to another conversation first.',
+      toastSessionDeleteActive: 'This conversation is still working. Stop the current task before deleting it.',
       toastSessionDeleteMissing: 'No local record was found for this conversation',
       moveOut: 'Move out of group',
       moveInto: 'Move into group',
@@ -2810,6 +3099,7 @@ var module = { exports: {} };
       let navWasWide = false
       let scrollListening = null
       let innerScrollListening = null
+      let unsubscribeFeatureMotion = null
       let railCollapsed = null
       let railPose = null
       let railAnimations = []
@@ -3024,7 +3314,7 @@ var module = { exports: {} };
         // incomplete) OR the workspace/session list inside it being scrolled
         // keeps the compact small-icon rail active and pinned. Triggering is
         // passive observation; no wheel/touch or scroll position is modified.
-        const compact = hostWide && viewport !== null && (scrollTop > 0.5 || innerScroll > 0.5)
+        const compact = hostWide && featureEnabled('compactNav') && viewport !== null && (scrollTop > 0.5 || innerScroll > 0.5)
         const animate = navWasWide && hostWide && !reducedNavMotion()
         navWasWide = hostWide
         const current = nav.hasAttribute('data-bsg-nav-compact')
@@ -3145,7 +3435,7 @@ var module = { exports: {} };
           return
         }
         railPose = pose
-        if (!reducedNavMotion()) animateRailTransition(previousPose, pose, collapsed)
+        if (featureEnabled('railAnimation') && !reducedNavMotion()) animateRailTransition(previousPose, pose, collapsed)
       }
       const start = () => {
         if (disposed) return
@@ -3194,6 +3484,7 @@ var module = { exports: {} };
         startPageTransition(win, () => {})
       }
       if (typeof doc.addEventListener === 'function') doc.addEventListener('click', onNavigationMotion, true)
+      unsubscribeFeatureMotion = subscribeFeatures(() => { if (!disposed) sync() })
       start()
       if (typeof options.subscribePanel === 'function') {
         unsubscribePanel = options.subscribePanel(() => { if (!disposed) sync() })
@@ -3207,6 +3498,8 @@ var module = { exports: {} };
           structureObserver?.disconnect()
           navObserver?.disconnect()
           layoutObserver?.disconnect()
+          unsubscribeFeatureMotion?.()
+          unsubscribeFeatureMotion = null
           if (scrollListening && typeof scrollListening.removeEventListener === 'function') scrollListening.removeEventListener('scroll', onPanelNavScroll)
           if (innerScrollListening && typeof innerScrollListening.removeEventListener === 'function') innerScrollListening.removeEventListener('scroll', onPanelNavScroll)
           scrollListening = null
@@ -5796,6 +6089,122 @@ nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] > * {
   max-height: calc(100cqh - 28px) !important;
 }
 
+/* Right-sidebar settings tab. It is a native page in the docked column, not a
+   floating card: comfortable reading width, theme tokens, internal scroll. */
+.bsg-settings-trigger {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent;
+  color: var(--dsw-alias-label-secondary, #a1a1aa); cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.bsg-settings-trigger:hover { color: var(--dsw-alias-label-primary, #f4f4f5); background: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.08)); }
+.bsg-settings-trigger:active { background: var(--dsw-alias-interactive-bg-active, rgba(255,255,255,.13)); }
+.bsg-settings-trigger:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 2px; }
+.bsg-settings-trigger svg { display: block; width: 16px; height: 16px; }
+.bsg-rs-settings {
+  box-sizing: border-box; width: 100%; max-width: 760px; height: 100%; margin: 0 auto;
+  padding: 30px 28px 56px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  color: var(--dsw-alias-label-primary, #f4f4f5); font: 400 13px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.bsg-rs-settings *, .bsg-rs-settings *::before, .bsg-rs-settings *::after { box-sizing: border-box; }
+.bsg-rs-hero { margin: 0 2px 22px; }
+.bsg-rs-eyebrow { margin-bottom: 7px; font-size: 11px; font-weight: 650; letter-spacing: .11em; text-transform: uppercase; color: var(--dsw-alias-label-tertiary, #a1a1aa); }
+.bsg-rs-title { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 680; letter-spacing: -.02em; }
+.bsg-rs-lead { margin: 8px 0 0; max-width: 52ch; font-size: 13px; line-height: 1.65; color: var(--dsw-alias-label-secondary, #b4b4be); }
+.bsg-rs-section { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.bsg-rs-section + .bsg-rs-section { margin-top: 0; }
+.bsg-rs-section-title { margin: 0 0 4px; padding: 0 2px; font-size: 11.5px; line-height: 1.4; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--dsw-alias-label-tertiary, #a1a1aa); }
+.bsg-rs-section-hint { margin: -2px 2px 12px; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-tertiary, #a1a1aa); }
+.bsg-rs-toggle-row { display: flex; align-items: center; gap: 20px; margin: 0; padding: 13px 2px; border-radius: 10px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.bsg-rs-feature { min-width: 0; }
+.bsg-rs-feature + .bsg-rs-feature { border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, #3f3f46) 62%, transparent); }
+.bsg-rs-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.bsg-rs-label { font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--dsw-alias-label-primary, #f4f4f5); }
+.bsg-rs-desc { font-size: 12px; font-weight: 400; line-height: 1.6; color: var(--dsw-alias-label-secondary, #b4b4be); }
+.bsg-rs-switch {
+  position: relative; display: inline-flex; flex: none; width: 38px; height: 22px; border-radius: 999px;
+  background: var(--dsw-alias-fill-l2, var(--dsw-alias-border-l2, #3f3f46));
+  box-shadow: inset 0 0 0 1px rgba(128,128,128,.16);
+  transition: background-color 200ms cubic-bezier(.22,1,.36,1), box-shadow 200ms ease;
+}
+.bsg-rs-switch input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.bsg-rs-switch:has(input:checked) { background: var(--dsw-alias-state-business-primary, var(--dsw-alias-accent, #4d8dff)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 2px 8px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d8dff) 26%, transparent); }
+.bsg-rs-knob {
+  position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3), 0 0 0 .5px rgba(0,0,0,.08);
+  transition: transform 240ms cubic-bezier(.22,1,.36,1);
+}
+.bsg-rs-switch input:checked + .bsg-rs-knob { transform: translateX(16px); }
+.bsg-rs-switch input:focus-visible + .bsg-rs-knob { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 3px; }
+.bsg-rs-toggle-row:hover .bsg-rs-label { color: var(--dsw-alias-label-primary, #fff); }
+.bsg-rs-toggle-row:hover .bsg-rs-switch:not(:has(input:checked)) { background: color-mix(in srgb, var(--dsw-alias-fill-l2, #52525b) 78%, var(--dsw-alias-label-primary, #fff) 10%); }
+.bsg-rs-advanced { margin: -2px 2px 0; padding: 0; }
+.bsg-rs-advanced-toggle {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 5px 8px 5px 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--dsw-alias-label-secondary, #b4b4be); font: inherit; font-size: 12.5px; font-weight: 560; line-height: 1.5;
+  cursor: pointer; user-select: none; -webkit-user-select: none; transition: color 160ms ease;
+}
+.bsg-rs-advanced-toggle:hover { color: var(--dsw-alias-label-primary, #fff); }
+.bsg-rs-advanced-toggle:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 2px; }
+.bsg-rs-chevron { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-tertiary, #a1a1aa); transition: transform 240ms cubic-bezier(.22,1,.36,1), color 180ms ease; }
+.bsg-rs-chevron svg { display: block; width: 14px; height: 14px; }
+.bsg-rs-advanced-toggle:hover .bsg-rs-chevron { color: var(--dsw-alias-label-primary, #fff); }
+.bsg-rs-advanced.is-open .bsg-rs-chevron { transform: rotate(90deg); color: var(--dsw-alias-label-secondary, #b4b4be); }
+.bsg-rs-advanced-panel { margin: 3px 0 0; padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, #3f3f46) 56%, transparent); animation: bsg-rs-disclosure 220ms cubic-bezier(.22,1,.36,1) both; }
+@keyframes bsg-rs-disclosure { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.bsg-rs-section.bsg-rs-about {
+  margin: 18px 0 0; padding: 16px 2px 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, #3f3f46) 62%, transparent); border-radius: 0;
+  background: transparent; box-shadow: none;
+}
+.bsg-rs-about .bsg-rs-section-title { margin-bottom: 10px; }
+.bsg-rs-about-body { padding: 0; }
+.bsg-rs-about-name { margin: 0 0 12px; font-size: 14px; line-height: 1.5; font-weight: 650; color: var(--dsw-alias-label-primary, #f4f4f5); }
+.bsg-rs-about-list { display: grid; gap: 7px; margin: 0; padding: 0; }
+.bsg-rs-about-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; align-items: baseline; margin: 0; }
+.bsg-rs-about-row dt { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-tertiary, #a1a1aa); }
+.bsg-rs-about-row dd { margin: 0; min-width: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary, #c8c8d0); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.bsg-rs-about-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.bsg-rs-link {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(255,255,255,.12)); border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3, rgba(255,255,255,.06)) 62%, transparent);
+  color: var(--dsw-alias-label-primary, #f4f4f5); font: 500 12.5px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 200ms cubic-bezier(.22,1,.36,1);
+}
+.bsg-rs-link svg { flex: none; opacity: .78; }
+.bsg-rs-link:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.09)); border-color: var(--dsw-alias-border-l3, rgba(255,255,255,.2)); transform: translateY(-1px); }
+.bsg-rs-link:hover svg { opacity: 1; }
+.bsg-rs-link:active { transform: translateY(0); }
+.bsg-rs-link:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 2px; }
+.bsg-rs-star-cta {
+  margin: 16px 0 0; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2, #3f3f46) 52%, transparent);
+  max-width: 58ch; font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-secondary, #b4b4be);
+}
+.bsg-rs-star {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; margin-top: 9px; padding: 0 15px; box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, #f5b942 42%, var(--dsw-alias-border-l2, rgba(160,160,170,.2))); border-radius: 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, #f5b942 19%, transparent), color-mix(in srgb, #f5b942 8%, transparent));
+  color: var(--dsw-alias-label-primary, #f4f4f5); font: 600 12.5px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-decoration: none; white-space: nowrap; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+  transition: transform 200ms cubic-bezier(.22,1,.36,1), background-color 180ms ease, border-color 180ms ease, box-shadow 200ms ease;
+}
+.bsg-rs-star-glyph { color: #f5b942; font-size: 14px; line-height: 1; transform: translateY(-.2px); }
+.bsg-rs-star:hover {
+  transform: translateY(-1px); border-color: color-mix(in srgb, #f5b942 68%, var(--dsw-alias-border-l3, rgba(255,255,255,.2)));
+  background: linear-gradient(180deg, color-mix(in srgb, #f5b942 28%, transparent), color-mix(in srgb, #f5b942 13%, transparent));
+  box-shadow: 0 4px 14px rgba(245,185,66,.15), inset 0 1px 0 rgba(255,255,255,.09);
+}
+.bsg-rs-star:active { transform: translateY(0); }
+.bsg-rs-star:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 2px; }
+.bsg-rs-config { display: flex; flex-direction: column; min-width: 0; font: 400 13px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.bsg-rs-config > div { max-width: 100%; }
+.bsg-rs-config select { max-width: min(260px, 58vw); }
+.bsg-rs-config button, .bsg-rs-config a, .bsg-rs-config summary { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease; }
+.bsg-rs-config button:hover, .bsg-rs-config a:hover { background-color: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.07)); }
+.bsg-rs-config select:focus-visible, .bsg-rs-config button:focus-visible, .bsg-rs-config a:focus-visible, .bsg-rs-config summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #6ea8ff); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .bsg-header, .bsg-header-chevron, .bsg-header-count, .bsg-hint, .bsg-toolbtn, .bsg-create-label, .bsg-headbtn, .bsg-popover { transition: none !important; animation: none !important; }
   .bsg-modal-mask::after, .bsg-modal-dialog { animation: none; }
@@ -8050,6 +8459,11 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
       } catch (error) {
         console.warn('ui-enhance: integrated DeepSeek monitor failed to initialize:', error)
       }
+      try {
+        installEnhanceRightSidebar(ctx)
+      } catch (error) {
+        console.warn('ui-enhance: right sidebar settings failed to initialize:', error)
+      }
       const storage = (() => {
         try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
       })()
@@ -8070,6 +8484,12 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
           const openInternally = (sessionId) => {
             internalOpenDepth += 1
             try { originalOpen.call(ui, sessionId) } finally { internalOpenDepth -= 1 }
+          }
+          const draftOptionsOf = (options) => {
+            if (options === null || typeof options !== 'object') return null
+            const { agentPreset, ...draft } = options
+            const mode = draft.whenDraftExists ?? (draft.clearPreviousDraft === true ? 'replace' : 'keep')
+            return draft.prompt !== undefined || mode === 'replace' ? draft : null
           }
           const createUngroupedSession = (options) => {
             if (creatingUngrouped !== null && creatingUngrouped.generation === navigationGeneration) return creatingUngrouped.task
@@ -8128,6 +8548,25 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
               } catch (error) {
                 console.warn('ui-enhance: ungrouped session open failed:', error)
                 ctx.contextMenus.notify(t('toastUngroupedOpenFailed'), false)
+                return sessionId
+              }
+              // Native startSession initializes an optional prompt/replace draft
+              // only after opening a workspace. Preserve that behavior for our
+              // workspace-less conversation too, instead of forwarding the call
+              // to the host's "choose a workspace" rejection path.
+              const draft = draftOptionsOf(options)
+              if (draft !== null) {
+                let initialized = false
+                try {
+                  const conversation = typeof serviceCtx.get === 'function' ? serviceCtx.get('conversation') : undefined
+                  const binding = typeof sessions.binding === 'function' ? sessions.binding(sessionId) : undefined
+                  if (binding !== undefined && typeof conversation?.input?.requestDraftInitialization === 'function') {
+                    initialized = conversation.input.requestDraftInitialization(binding, draft) !== 'blocked'
+                  }
+                } catch (error) {
+                  console.warn('ui-enhance: ungrouped draft initialization failed:', error)
+                }
+                if (!initialized) ctx.contextMenus.notify(t('toastUngroupedDraftFailed'), false)
               }
               return sessionId
             })()
@@ -8143,12 +8582,9 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
               return originalOpen.call(this, sessionId, ...rest)
             }
             const wrapped = function (workspaceId, options) {
-              let needsDraft = false
-              try {
-                needsDraft = options !== null && typeof options === 'object'
-                  && (Object.hasOwn(options, 'prompt') || Object.hasOwn(options, 'whenDraftExists') || options.clearPreviousDraft === true)
-              } catch { needsDraft = true }
-              if (workspaceId === undefined && !needsDraft) return createUngroupedSession(options).then(id => id ?? undefined)
+              // Every truly workspace-less entry (button, shortcut, preset or
+              // prompt-bearing draft request) lands in one ungrouped session.
+              if (workspaceId === undefined) return createUngroupedSession(options).then(id => id ?? undefined)
               navigationGeneration++
               return originalStart.call(this, workspaceId, options)
             }
@@ -8314,27 +8750,13 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         id: 'dsh-ui-enhance',
       }, createOverlayComponent(ctx, store, t, sessionDeleteDialog)))
 
-      ctx.effect(() => {
-        const whale = installAmbientWhale(window)
-        return () => whale.dispose()
-      }, 'bettersidebar-groups: ambient random dot-matrix whale')
-      ctx.effect(() => {
-        const floating = installFloatingSessionPanel(window)
-        return () => floating.dispose()
-      }, 'bettersidebar-groups: floating session panel')
-      ctx.effect(() => {
-        const exits = installExitChoreography(window)
-        return () => exits.dispose()
-      }, 'bettersidebar-groups: exit choreography')
-      ctx.effect(() => {
-        const directions = installDirectionalMotion(window)
-        return () => directions.dispose()
-      }, 'bettersidebar-groups: directional motion')
-      ctx.effect(() => {
-        const settings = installSettingsTransitions(window)
-        return () => settings.dispose()
-      }, 'bettersidebar-groups: settings content reveal')
-      ctx.effect(() => {
+      bindFeature(ctx, 'whale', () => installAmbientWhale(window))
+      bindFeature(ctx, 'floatingPanel', () => installFloatingSessionPanel(window))
+      bindFeature(ctx, 'motion', () => {
+        const controllers = [installExitChoreography(window), installDirectionalMotion(window), installSettingsTransitions(window)]
+        return { dispose: () => { for (const controller of controllers) { try { controller?.dispose?.() } catch { /* keep releasing the rest */ } } } }
+      }, 'motion pack')
+      bindFeature(ctx, 'streamingInk', () => {
         const auto = window.__bsgStreamingInk
         let streamingInk
         if (auto?.auto === true && auto.claimed === false && auto.retired === false) {
@@ -8343,20 +8765,22 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         } else {
           streamingInk = installStreamingInk(window)
         }
-        return () => {
-          streamingInk.dispose()
-          const live = window.__bsgStreamingInk
-          if (auto !== undefined && live === auto) {
-            auto.retired = true
-            delete window.__bsgStreamingInk
-          } else if (live?.auto === true && live.claimed === false && live.retired === false) {
-            // Module HMR installed a replacement but its apply never claimed it.
-            live.retired = true
-            live.controller.dispose()
-            delete window.__bsgStreamingInk
-          }
+        return {
+          dispose() {
+            streamingInk.dispose()
+            const live = window.__bsgStreamingInk
+            if (auto !== undefined && live === auto) {
+              auto.retired = true
+              delete window.__bsgStreamingInk
+            } else if (live?.auto === true && live.claimed === false && live.retired === false) {
+              // Module HMR installed a replacement but its apply never claimed it.
+              live.retired = true
+              live.controller.dispose()
+              delete window.__bsgStreamingInk
+            }
+          },
         }
-      }, 'bettersidebar-groups: streaming ink reveal')
+      }, 'streaming ink reveal')
 
       ctx.effect(() => () => { /* store lives with the plugin instance; React cleans its DOM */ }, 'bettersidebar-groups: lifetime')
     }
@@ -8384,6 +8808,17 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         PANEL_NAV_LAYOUT,
         RAIL_MOTION,
         railGlyphKeyframes,
+        ENHANCE_VERSION,
+        ENHANCE_REPO_URL,
+        ENHANCE_FEEDBACK_URL,
+        FEATURE_DEFS,
+        FEATURE_STORAGE_KEY,
+        normalizeHostLocale,
+        featureEnabled,
+        setFeatureEnabled,
+        openEnhanceSettings: () => openEnhanceSettingsTab(),
+        EnhanceSettingsPanel,
+        installEnhanceRightSidebar,
         installFloatingSessionPanel,
         createIntegratedMonitorPlugin,
         installIntegratedMonitor,
