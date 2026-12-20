@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="DSH 界面增强" />
+  <img src="docs/assets/banner.png" alt="DSH 界面增强 v2.6.1｜工作区分组、树形会话层级、图标折叠导航、原生右侧栏、悬浮面板扫光、余额与用量、流式文字渐入、随机点阵鲸鱼" />
 </p>
 
 <div align="center">
