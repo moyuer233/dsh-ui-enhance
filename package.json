@@ -37,7 +37,7 @@
     "lib/*.mjs"
   ],
   "scripts": {
-    "test": "node test/client.mjs && node test/apply.mjs && node test/host.mjs && node test/whale.mjs && node test/nav.mjs && node test/monitor.mjs && node test/monitor-service.mjs && node test/monitor-host.mjs && node test/monitor-client.mjs",
+    "test": "node test/client.mjs && node test/apply.mjs && node test/host.mjs && node test/whale.mjs && node test/nav.mjs && node test/monitor.mjs && node test/monitor-service.mjs && node test/monitor-host.mjs && node test/monitor-client.mjs && node test/download-history.mjs",
     "benchmark": "node test/benchmark.mjs"
   },
   "engines": {

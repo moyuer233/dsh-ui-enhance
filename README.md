@@ -89,6 +89,12 @@ npm pack --dry-run
 - 流式墨迹不拦截网络、不修改宿主 Markdown、复制内容或 React 状态；仅覆盖显示层，结束后恢复原生呈现并清理全部临时图层。
 - `.tools/` 为宿主参考、截图与调试资料，不属于 npm 发布内容。
 
+## 📥 Download history
+
+<a href="https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance">
+  <img src="docs/assets/npm-downloads.svg" alt="npm Download History — daily downloads of @moyuer233/dsh-ui-enhance" width="760" />
+</a>
+
 ## ⭐ Star history
 
 <a href="https://star-history.com/#moyuer233/dsh-ui-enhance&Date">
