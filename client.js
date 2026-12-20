@@ -45,6 +45,23 @@ window.__ModuleLoader__.load({
       archiveGroup: '归档分组',
       unarchiveGroup: '取消归档',
       dissolveGroup: '解散组',
+      toastUngroupedFailed: '无法创建未分组会话',
+      toastUngroupedOpenFailed: '会话已创建，但打开失败，请刷新后重试',
+      deleteSession: '删除会话',
+      untitledSession: '未命名会话',
+      deleteSessionTitle: '删除会话',
+      deleteSessionConfirm: '将永久删除会话“{name}”的本机会话日志并清除投影缓存，无法恢复。此操作不是归档。',
+      deleteSessionAction: '确认删除',
+      deleteSessionDeleting: '正在删除…',
+      toastSessionDeleted: '已删除会话日志并清除投影缓存',
+      toastSessionDeletedCleanupPending: '会话已删除，但部分磁盘清理尚未完成，将自动重试',
+      toastSessionDeleteFailed: '删除会话失败',
+      toastSessionDeleteUnsupported: '当前会话存储后端不支持删除，仅支持默认 JSONL 持久化',
+      toastSessionDeleteForbidden: '没有权限删除会话，请重新登录',
+      toastSessionDeleteBusy: '该会话正在被另一个请求删除，请稍候',
+      toastSessionDeleteTimeout: '删除耗时较长，请刷新页面确认结果',
+      toastSessionDeleteActive: '会话仍在使用中，请先停止或切换到其他会话后再删除',
+      toastSessionDeleteMissing: '找不到该会话的本地记录',
       moveOut: '移出分组',
       moveInto: '移入分组',
       moveOutIdle: '拖出分组',
@@ -91,6 +108,23 @@ window.__ModuleLoader__.load({
       archiveGroup: 'Archive group',
       unarchiveGroup: 'Unarchive group',
       dissolveGroup: 'Dissolve group',
+      toastUngroupedFailed: 'Could not create ungrouped conversation',
+      toastUngroupedOpenFailed: 'The conversation was created but could not be opened. Refresh and try again.',
+      deleteSession: 'Delete conversation',
+      untitledSession: 'Untitled conversation',
+      deleteSessionTitle: 'Delete conversation',
+      deleteSessionConfirm: 'Permanently delete the local JSONL log for “{name}” and clear its projection cache? This cannot be undone and is not archiving.',
+      deleteSessionAction: 'Delete',
+      deleteSessionDeleting: 'Deleting…',
+      toastSessionDeleted: 'Conversation log deleted and projection cache cleared',
+      toastSessionDeletedCleanupPending: 'Conversation deleted, but some disk cleanup is still pending and will be retried automatically',
+      toastSessionDeleteFailed: 'Could not delete conversation',
+      toastSessionDeleteUnsupported: 'This storage backend does not support deletion; only the default JSONL persistence is supported',
+      toastSessionDeleteForbidden: 'You do not have permission to delete this conversation. Sign in again.',
+      toastSessionDeleteBusy: 'This conversation is already being deleted by another request.',
+      toastSessionDeleteTimeout: 'Deletion is taking longer than expected. Refresh to check the result.',
+      toastSessionDeleteActive: 'This conversation is still active. Stop it or switch to another conversation first.',
+      toastSessionDeleteMissing: 'No local record was found for this conversation',
       moveOut: 'Move out of group',
       moveInto: 'Move into group',
       moveOutIdle: 'Move out of group',
@@ -193,7 +227,29 @@ window.__ModuleLoader__.load({
       'M6.4 5.5L8.9 8L6.4 10.5',
     ])
     // Header shortcut (inserted into the host's action cluster): add to a group/list.
-    const HEADER_NEW_GROUP_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.4 4.1H9.9"/><path d="M2.4 7.7H6.8"/><path d="M2.4 11.3H6.8"/><path d="M11.6 8.1V13.7"/><path d="M8.8 10.9H14.4"/></svg>'
+    // Header shortcut (inserted into the host's action cluster): add to a group/list.
+    // Build these nodes with createElementNS: DOMParser('image/svg+xml') on
+    // markup without an SVG default namespace yields an unknown element that
+    // the browser does not paint, and innerHTML is avoided for CSP safety.
+    const SVG_NS = 'http://www.w3.org/2000/svg'
+    const HEADER_NEW_GROUP_PATHS = [
+      'M2.4 4.1H9.9', 'M2.4 7.7H6.8', 'M2.4 11.3H6.8',
+      'M11.6 8.1V13.7', 'M8.8 10.9H14.4',
+    ]
+    function createHeaderNewGroupIcon(doc) {
+      const svg = doc.createElementNS(SVG_NS, 'svg')
+      for (const [name, value] of Object.entries({
+        width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round',
+        'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false',
+      })) svg.setAttribute(name, value)
+      for (const d of HEADER_NEW_GROUP_PATHS) {
+        const path = doc.createElementNS(SVG_NS, 'path')
+        path.setAttribute('d', d)
+        svg.appendChild(path)
+      }
+      return svg
+    }
     const IconUnlink = strokePaths('0 0 16 16', [
       'M6.1 4.2V3.3C6.1 2.75 5.65 2.3 5.1 2.3H3.7C3.15 2.3 2.7 2.75 2.7 3.3V12.7C2.7 13.25 3.15 13.7 3.7 13.7H5.1C5.65 13.7 6.1 13.25 6.1 12.7V11.8',
       'M9.9 4.2V3.3C9.9 2.75 10.35 2.3 10.9 2.3H12.3C12.85 2.3 13.3 2.75 13.3 3.3V12.7C13.3 13.25 12.85 13.7 12.3 13.7H10.9C10.35 13.7 9.9 13.25 9.9 12.7V11.8',
@@ -841,6 +897,12 @@ window.__ModuleLoader__.load({
     const STREAM_INK_BURST_BASE_MS = 240
     const STREAM_INK_MIN_GAP_MS = 14
     const STREAM_INK_MAX_LAG_MS = 2400
+    // Overlay animation is a per-glyph expense: Range measurement, an absolute
+    // span, a WAAPI animation and repeated geometry sync. Large code/log bursts
+    // and very fast multi-line streams must degrade to native text instead of
+    // creating thousands of nodes and stalling the renderer.
+    const STREAM_INK_MAX_ACTIVE_GLYPHS = 120
+    const STREAM_INK_MAX_TASK_CHARS = 180
     // A newly mounted streaming root that already contains a long transcript
     // is a remounted ongoing conversation, not a fresh first network chunk.
     // Replaying thousands of graphemes as individual WAAPI spans made panel
@@ -927,15 +989,24 @@ window.__ModuleLoader__.load({
       }
       return units
     }
+    const streamingOwnedStyles = new Set()
     function installStreamingInk(win) {
       const doc = win?.document
       const noop = { dispose() {} }
       if (!doc?.body || typeof win.MutationObserver !== 'function') return noop
       if (typeof win.Highlight !== 'function' || !win.CSS?.highlights || typeof win.HTMLElement?.prototype?.animate !== 'function') return noop
-      doc.documentElement.setAttribute('data-bsg-ink-active', '')
+      let ownedStyle = doc.querySelector('style[data-bsg-style]')
+      if (ownedStyle === null) {
+        ownedStyle = doc.createElement('style')
+        ownedStyle.setAttribute('data-bsg-style', '')
+        ;(doc.head || doc.documentElement).appendChild(ownedStyle)
+      }
+      ownedStyle.textContent = CSS_TEXT
+      streamingOwnedStyles.add(ownedStyle)
       const reduced = () => win.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
       const states = new Map()
       const activeRanges = new Set()
+      let activeGlyphCount = 0
       let geometryObserver = null
       const dropState = (root) => {
         geometryObserver?.unobserve(root)
@@ -1024,6 +1095,8 @@ window.__ModuleLoader__.load({
       const finishTask = (state, task) => {
         if (!state.tasks.delete(task)) return
         task.done = true
+        activeGlyphCount = Math.max(0, activeGlyphCount - (task.glyphCount ?? 0))
+        task.glyphCount = 0
         if (task.timer !== 0) win.clearTimeout(task.timer)
         if (task.animations !== undefined) {
           for (let index = 0; index < task.animations.length; index++) task.animations[index].cancel()
@@ -1176,9 +1249,14 @@ window.__ModuleLoader__.load({
         span.style.cssText = item.css
       }
       const queueInk = (state, textNode, startOffset, endOffset, now, turn, nodeBase) => {
+        const source = textNode.data.slice(startOffset, endOffset)
+        const charCount = Array.from(source).length
+        // The budget is per incoming batch. An over-budget batch stays native
+        // without latching the root off: once active overlays finish (or when
+        // another root releases the shared budget), later small batches fade again.
+        if (!streamInkBudgetAllows(charCount, activeGlyphCount)) return
         const parent = textNode.parentElement ?? state.root
         const baseCss = readStyleCss(parent)
-        const source = textNode.data.slice(startOffset, endOffset)
         const units = streamInkUnits(source)
         if (units.length === 0) return
         const frame = inkFrame(state)
@@ -1213,16 +1291,19 @@ window.__ModuleLoader__.load({
           }
         }
         if (visible.length === 0) return
+        if (!streamInkBudgetAllows(charCount, activeGlyphCount, visible.length)) return
         const wholeRange = doc.createRange()
         wholeRange.setStart(textNode, startOffset)
         wholeRange.setEnd(textNode, endOffset)
         addActiveRange(wholeRange)
         const layer = ensureLayer(state)
         acquireShimmerHost(state)
+        activeGlyphCount += visible.length
         const task = {
           range: wholeRange, spans: new Array(visible.length), timer: 0, lastEnd: now,
           startChar: nodeBase + startOffset, endChar: nodeBase + endOffset,
           textNode, items: visible, measure: doc.createRange(), animations: [],
+          glyphCount: visible.length,
         }
         state.tasks.add(task)
         // Parallel visual lanes: each line and each text node starts in the
@@ -1597,6 +1678,7 @@ window.__ModuleLoader__.load({
         subtree: true, childList: true, characterData: true, characterDataOldValue: true,
         attributes: true, attributeFilter: ['data-streaming', 'class', 'style'],
       })
+      doc.documentElement.setAttribute('data-bsg-ink-active', '')
       const controller = {
         dispose() {
           if (disposed) return
@@ -1608,10 +1690,13 @@ window.__ModuleLoader__.load({
           geometryObserver = null
           for (const state of states.values()) flush(state)
           states.clear()
+          activeGlyphCount = 0
           activeRanges.clear()
           pendingHighlight = null
           win.CSS.highlights.delete('bsg-stream-ink-pending')
           doc.documentElement.removeAttribute('data-bsg-ink-active')
+          streamingOwnedStyles.delete(ownedStyle)
+          ownedStyle?.remove?.()
           if (win.__bsgStreamingInk?.controller === controller) delete win.__bsgStreamingInk
         },
       }
@@ -1626,15 +1711,20 @@ window.__ModuleLoader__.load({
     function armStreamingInkAuto(win) {
       if (!win?.document?.body) return
       try {
-        // HMR preserves the previously injected <style>; refresh its body so
-        // new selectors do not lag behind the freshly evaluated controller.
-        const style = win.document.querySelector?.('style[data-bsg-style]')
-        if (style !== null && style !== undefined) style.textContent = CSS_TEXT
+        // Retire the previous HMR controller first. It owns and removes its
+        // stylesheet; the new controller creates a fresh one only after its
+        // capability checks pass, so a no-op install never leaks CSS.
         win.__bsgStreamingInk?.controller?.dispose?.()
         delete win.__bsgStreamingInk
-        win.__bsgStreamingInk = { controller: installStreamingInk(win), auto: true, claimed: false, retired: false }
+        const controller = installStreamingInk(win)
+        win.__bsgStreamingInk = { controller, auto: true, claimed: false, retired: false }
       } catch {
         // Streaming enhancement must never prevent the plugin from loading.
+        win.document.documentElement?.removeAttribute?.('data-bsg-ink-active')
+        for (const style of streamingOwnedStyles) {
+          streamingOwnedStyles.delete(style)
+          style?.remove?.()
+        }
         delete win.__bsgStreamingInk
       }
     }
@@ -2548,7 +2638,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   cursor: pointer; font-family: inherit; font-size: 14px; line-height: 22px;
   color: var(--dsw-alias-label-primary); background: transparent;
 }
-.bsg-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.bsg-btn:disabled, .bsg-btn[aria-disabled="true"] { cursor: not-allowed; opacity: 0.4; }
 .bsg-btn--outline {
   border: 0.5px solid transparent; background: transparent;
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-button-outline-color, var(--dsw-alias-border-l3));
@@ -2557,9 +2647,24 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
 }
+.bsg-btn--danger {
+  background: var(--dsw-alias-state-error-primary, #d5484d);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
+}
+.bsg-modal-message {
+  margin: 0; font-size: 13px; line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
 @media (hover: hover) {
   .bsg-btn--outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .bsg-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+  .bsg-btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d5484d) 88%, #000);
+  }
+}
+.bsg-btn--danger:active:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d5484d) 82%, #000);
 }
 .bsg-btn:focus-visible, .bsg-modal-close:focus-visible {
   outline: 1.5px solid var(--dsw-alias-brand-primary); outline-offset: 1px;
@@ -3500,10 +3605,186 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           h('button', { type: 'button', className: 'bsg-btn bsg-btn--primary', disabled: blocked, onClick: confirm }, submitLabel))))
     }
 
-    function createOverlayComponent(ctx, store, t) {
+function desiredHeaderActionsWidth(hidden) {
+  // The host reserves 60px for two 28px icons with 4px gaps. The plugin adds
+  // one more 28px icon and another 4px gap, so the visible cluster needs 92px.
+  return hidden ? '0px' : '92px'
+}
+
+function streamInkBudgetAllows(charCount, activeGlyphs, nextGlyphs = 0) {
+  return charCount <= STREAM_INK_MAX_TASK_CHARS
+    && activeGlyphs < STREAM_INK_MAX_ACTIVE_GLYPHS
+    && activeGlyphs + nextGlyphs <= STREAM_INK_MAX_ACTIVE_GLYPHS
+}
+
+function createSnapshotStore(initial) {
+  let value = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener) },
+    set: (next) => {
+      if (Object.is(value, next)) return
+      value = next
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+const sessionDeleteDialog = createSnapshotStore(null)
+
+async function performSessionDelete(ctx, t, target) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = controller === null ? null : setTimeout(() => controller.abort(), 15000)
+  try {
+    const response = await window.fetch('/bsg/session/delete', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: target.sessionId }),
+      signal: controller?.signal,
+    })
+    const result = await response.json().catch(() => ({}))
+    if (response.ok) {
+      const cleanupPending = result.cleanupPending === true
+      try {
+        ctx.contextMenus.notify(t(cleanupPending ? 'toastSessionDeletedCleanupPending' : 'toastSessionDeleted'), !cleanupPending)
+      } catch { /* deletion succeeded */ }
+      return null
+    }
+    if (result.error === 'active') return 'toastSessionDeleteActive'
+    if (result.error === 'busy') return 'toastSessionDeleteBusy'
+    if (result.error === 'not_found') return 'toastSessionDeleteMissing'
+    if (result.error === 'unsupported_persistence' || response.status === 501) return 'toastSessionDeleteUnsupported'
+    if (response.status === 401 || response.status === 403) return 'toastSessionDeleteForbidden'
+    return 'toastSessionDeleteFailed'
+  } catch (error) {
+    if (error?.name === 'AbortError') return 'toastSessionDeleteTimeout'
+    return 'toastSessionDeleteFailed'
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+  }
+}
+
+function SessionDeleteDialog({ request, t, onClose, onConfirm }) {
+  const [busy, setBusy] = useState(false)
+  const [errorKey, setErrorKey] = useState(null)
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+  const restoreRef = useRef(null)
+  const busyRef = useRef(false)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  busyRef.current = busy
+
+  const confirm = async () => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setErrorKey(null)
+    let failed
+    try {
+      failed = await onConfirm(request)
+    } catch {
+      failed = 'toastSessionDeleteFailed'
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+    if (failed === null) {
+      closeRef.current()
+    } else {
+      setErrorKey(failed)
+    }
+  }
+
+  useLayoutEffect(() => {
+    const previous = document.activeElement
+    const fallback = document.querySelector('[data-row-key^="session:"][aria-selected="true"], [data-session-panel-toggle]')
+    restoreRef.current = previous instanceof HTMLElement && previous !== document.body && previous.isConnected
+      ? previous
+      : (fallback instanceof HTMLElement ? fallback : null)
+    // Destructive confirmation defaults to the safe action: a stray Enter or
+    // Space must cancel rather than irreversibly delete the conversation.
+    cancelRef.current?.focus({ preventScroll: true })
+    const onKeyDown = (event) => {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
+      if (event.key === 'Escape' && !event.shiftKey) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (busyRef.current || event.isComposing || event.keyCode === 229) return
+        if (!event.repeat) closeRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const dialog = dialogRef.current
+      if (dialog === null) return
+      const items = [...dialog.querySelectorAll('button:not(:disabled):not([aria-disabled="true"]), [tabindex="0"]')]
+        .filter(item => !item.closest('[inert], [hidden]'))
+      if (items.length === 0) {
+        event.preventDefault()
+        dialog.focus({ preventScroll: true })
+        return
+      }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      const inside = dialog.contains(active)
+      if (event.shiftKey ? (!inside || active === first) : (!inside || active === last)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus({ preventScroll: true })
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      let target = restoreRef.current
+      if (!target || !target.isConnected) {
+        target = document.querySelector('[data-row-key^="session:"][aria-selected="true"], [data-session-panel-toggle]')
+      }
+      if (target && target.isConnected && !target.closest('[inert], [hidden]')) {
+        target.focus({ preventScroll: true })
+      }
+    }
+  }, [])
+
+  const title = t('deleteSessionTitle')
+  const close = () => { if (!busyRef.current) onClose() }
+  return h('div', { className: 'bsg-modal-root', role: 'presentation' },
+    h('div', { className: 'bsg-modal-mask', 'aria-hidden': true, onClick: close }),
+    h('div', {
+      ref: dialogRef,
+      className: 'bsg-modal-dialog',
+      tabIndex: -1,
+      role: 'alertdialog',
+      'aria-modal': 'true',
+      'aria-busy': busy ? 'true' : undefined,
+      'aria-label': title,
+      'aria-describedby': 'bsg-delete-session-message',
+    },
+    h('div', { className: 'bsg-modal-content' },
+      h('div', { className: 'bsg-modal-header' },
+        h('h2', { className: 'bsg-modal-title' }, title),
+        h('button', {
+          type: 'button', className: 'bsg-modal-close', disabled: busy,
+          'aria-label': t('close'), title: t('close'), onClick: close,
+        }, h(IconClose, { size: 14 }))),
+      h('div', { className: 'bsg-modal-body' },
+        h('p', { id: 'bsg-delete-session-message', className: 'bsg-modal-message' },
+          text(t, 'deleteSessionConfirm', { name: request.name })),
+        errorKey !== null ? h('div', { className: 'bsg-modal-error', role: 'alert' }, t(errorKey)) : null)),
+    h('div', { className: 'bsg-modal-footer' },
+      h('button', { ref: cancelRef, type: 'button', className: 'bsg-btn bsg-btn--outline', disabled: busy, onClick: close }, t('cancel')),
+      h('button', {
+        type: 'button', className: 'bsg-btn bsg-btn--danger',
+        'aria-disabled': busy ? 'true' : undefined, onClick: () => { void confirm() },
+      }, busy ? t('deleteSessionDeleting') : t('deleteSessionAction')))))
+}
+
+function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialog) {
       const workspaces = ctx.workspaces
       const localeSubscribe = listener => ctx.locale.subscribe(listener)
-      const localeSnapshot = () => ctx.locale.getLocale()
+        const localeSnapshot = () => ctx.locale.getLocale()
       const workspaceSubscribe = listener => workspaces.list.subscribe(listener)
       const workspaceListSnapshot = () => workspaces.list.getSnapshot()
 
@@ -3511,6 +3792,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
         const workspaceSnapshot = useSyncExternalStore(workspaceSubscribe, workspaceListSnapshot)
         const localeState = useSyncExternalStore(localeSubscribe, localeSnapshot)
+        const deleteRequest = useSyncExternalStore(deleteDialog.subscribe, deleteDialog.getSnapshot)
         const [layout, setLayout] = useState(null)
         const [archivedOpen, setArchivedOpen] = useState(false)
         const [drag, setDrag] = useState(null)
@@ -3586,14 +3868,17 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         // Own the stylesheet explicitly. Fast refresh can preserve an older
         // React-rendered <style> node, leaving JS controllers ahead of CSS.
         useEffect(() => {
-          const style = document.createElement('style')
-          style.setAttribute('data-bsg-style', '')
+          let style = document.querySelector('style[data-bsg-style]')
+          if (style === null) {
+            style = document.createElement('style')
+            style.setAttribute('data-bsg-style', '')
+          }
           style.textContent = CSS_TEXT
-          ;(document.head || document.documentElement).appendChild(style)
+          if (!style.isConnected) (document.head || document.documentElement).appendChild(style)
           return () => {
-            // HMR keeps the refreshed singleton stylesheet for the new
-            // controller; a real plugin unload has no controller left.
-            if (window.__bsgStreamingInk === undefined) style.remove()
+            // Keep CSS alive while a streaming controller still owns it;
+            // otherwise this overlay-created sheet is ours to remove on unload.
+            if (!streamingOwnedStyles.has(style)) style.remove?.()
           }
         }, [])
 
@@ -3623,7 +3908,8 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         const handleOverlayWheel = useCallback((event) => {
           if (event.ctrlKey) return
           const target = event.target
-          if (target instanceof Element && target.closest('.bsg-popover') !== null) return
+          if (target instanceof Element
+            && (target.closest('.bsg-popover') !== null || target.closest('.bsg-modal-root') !== null)) return
           const area = document.querySelector('[data-sidebar-list-area]')
           if (!(area instanceof HTMLElement)) return
           const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1
@@ -3702,12 +3988,34 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           let headerObserver = null
           let headerButton = null
           let headerActions = null
+          const headerMaxWidths = new WeakMap()
+          const rememberActionsWidth = (actions) => {
+            if (!actions || headerMaxWidths.has(actions)) return
+            headerMaxWidths.set(actions, {
+              value: actions.style.getPropertyValue('max-width'),
+              priority: actions.style.getPropertyPriority('max-width'),
+            })
+          }
+          const restoreActionsWidth = (actions) => {
+            if (!actions) return
+            const saved = headerMaxWidths.get(actions)
+            if (saved?.value) actions.style.setProperty('max-width', saved.value, saved.priority)
+            else actions.style.removeProperty('max-width')
+          }
+          const applyActionsWidth = (actions, hidden) => {
+            rememberActionsWidth(actions)
+            const maxWidth = desiredHeaderActionsWidth(hidden)
+            if (actions.style.getPropertyValue('max-width') !== maxWidth
+              || actions.style.getPropertyPriority('max-width') !== 'important') {
+              actions.style.setProperty('max-width', maxWidth, 'important')
+            }
+          }
           const createHeaderButton = () => {
             const button = document.createElement('button')
             button.type = 'button'
             button.className = 'bsg-headbtn'
             button.setAttribute('data-bsg-newgroup', '')
-            button.innerHTML = HEADER_NEW_GROUP_SVG
+            button.appendChild(createHeaderNewGroupIcon(document))
             button.addEventListener('click', () => { createGroupActionRef.current() })
             return button
           }
@@ -3721,7 +4029,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
               headerObserver?.disconnect()
               headerObserver = null
               if (headerButton?.isConnected) headerButton.remove()
-              if (headerActions) headerActions.style.removeProperty('max-width')
+              restoreActionsWidth(headerActions)
               observedHeader = header
               headerActions = null
               headerButton = null
@@ -3740,13 +4048,13 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
             const actions = header.querySelector('[class*="_headerActions"]')
             if (!actions) {
               if (headerButton?.isConnected) headerButton.remove()
-              if (headerActions?.isConnected) headerActions.style.removeProperty('max-width')
+              restoreActionsWidth(headerActions)
               headerActions = null
               return
             }
             if (actions !== headerActions) {
               if (headerButton?.isConnected) headerButton.remove()
-              if (headerActions?.isConnected) headerActions.style.removeProperty('max-width')
+              restoreActionsWidth(headerActions)
               headerActions = actions
               headerButton = createHeaderButton()
               headerButtonRef.current = headerButton
@@ -3759,23 +4067,26 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
               || header.querySelector('[class*="_searchSlot"]') !== null
             if (!wide) {
               if (headerButton.isConnected) headerButton.remove()
-              actions.style.removeProperty('max-width')
+              restoreActionsWidth(actions)
               return
             }
             const addButton = [...actions.querySelectorAll('button')]
               .reverse()
-              .find(button => button !== headerButton && button.getAttribute('data-bsg-newgroup') === null)
-            const parent = addButton?.parentElement ?? actions
+              .find(button => button !== headerButton
+                && button.getAttribute('data-bsg-newgroup') === null)
+            // Insert as direct children of the action cluster. Inserting into
+            // addButton.parentElement puts both controls inside the host's
+            // single-button wrapper when it has one, making them overlap the
+            // adjacent native buttons and steal their hover/click.
+            const parent = actions
+            let anchor = addButton ?? null
+            while (anchor !== null && anchor.parentElement !== actions) anchor = anchor.parentElement
             if (headerButton.parentElement !== parent
-              || (addButton && headerButton.nextElementSibling !== addButton)) {
-              parent.insertBefore(headerButton, addButton ?? null)
+              || (anchor && headerButton.nextElementSibling !== anchor)) {
+              parent.insertBefore(headerButton, anchor)
             }
             const hidden = [...actions.classList].some(name => name.includes('headerActionsHidden'))
-            const maxWidth = hidden ? '0px' : '92px'
-            if (actions.style.getPropertyValue('max-width') !== maxWidth
-              || actions.style.getPropertyPriority('max-width') !== 'important') {
-              actions.style.setProperty('max-width', maxWidth, 'important')
-            }
+            applyActionsWidth(actions, hidden)
           }
           const attachArea = () => {
             const next = document.querySelector('[data-sidebar-list-area]')
@@ -3812,7 +4123,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
             areaResize?.disconnect()
             headerObserver?.disconnect()
             if (headerButton?.isConnected) headerButton.remove()
-            if (headerActions) headerActions.style.removeProperty('max-width')
+            restoreActionsWidth(headerActions)
             headerButtonRef.current = null
             bodyObserver.disconnect()
             document.removeEventListener('scroll', onScroll, true)
@@ -4253,9 +4564,32 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         acceptWorkspaceDropRef.current = acceptWorkspaceDrop
         acceptGroupDropRef.current = acceptGroupDrop
 
+        const deleteDialogElement = deleteRequest !== null
+          ? h(SessionDeleteDialog, {
+            key: `delete-session:${deleteRequest.sessionId}`,
+            request: deleteRequest,
+            t,
+            onClose: () => {
+              if (deleteDialog.getSnapshot() === deleteRequest) deleteDialog.set(null)
+              kickRef.current(140)
+            },
+            onConfirm: target => performSessionDelete(ctx, t, target),
+          })
+          : null
+
         // The rail styles must exist even though the expanded workspace
-        // browser is unmounted while collapsed (layout === null).
-        if (layout === null) return null
+        // browser is unmounted while collapsed (layout === null). The delete
+        // confirmation stays reachable from rail/search/flat views, where the
+        // workspace overlay has no geometry and renders nothing else.
+        if (layout === null) {
+          if (deleteDialogElement === null) return null
+          return h('div', {
+            key: 'root',
+            className: 'bsg-root',
+            onWheel: handleOverlayWheel,
+            style: { position: 'fixed', inset: 0, zIndex: 2147483000, pointerEvents: 'none' },
+          }, deleteDialogElement)
+        }
         const toolbar = layout.toolbar
         const dragging = drag !== null
         const draggingGrouped = dragging && drag.groupId !== null
@@ -4275,7 +4609,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           : state.groups.find(group => group.id === state.editingGroupId && !group.archived) ?? null
 
         return h(React.Fragment, null,
-          h('div', { key: 'root', className: 'bsg-root', onWheel: handleOverlayWheel, style: { position: 'fixed', inset: 0, zIndex: renamingGroup ? 1000 : 5, pointerEvents: 'none' } },
+          h('div', { key: 'root', className: 'bsg-root', onWheel: handleOverlayWheel, style: { position: 'fixed', inset: 0, zIndex: renamingGroup || deleteRequest !== null ? 2147483000 : 5, pointerEvents: 'none' } },
             h('div', { key: `announcement:${announcement.nonce}`, className: 'bsg-sr', 'aria-live': 'polite', style: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } }, announcement.text),
             (showDragLabel || draggingGroup)
               ? h('div', {
@@ -4491,7 +4825,8 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
                   kickRef.current(160)
                 },
               })
-              : null)
+              : null,
+            deleteDialogElement)
       }
     }
 
@@ -4506,8 +4841,118 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       const storage = (() => {
         try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
       })()
-      const store = createGroupStore(storage)
-      const observable = { getSnapshot: store.getSnapshot, subscribe: store.subscribe }
+        const store = createGroupStore(storage)
+        // Clear any request left by a previous overlay instance/HMR generation.
+        sessionDeleteDialog.set(null)
+        ctx.effect(() => () => { sessionDeleteDialog.set(null) }, 'bettersidebar-groups: delete dialog lifetime')
+        const observable = { getSnapshot: store.getSnapshot, subscribe: store.subscribe }
+        const installUngroupedSessions = (serviceCtx) => {
+          const ui = serviceCtx.uiWorkspace
+          const sessions = serviceCtx.sessions
+          if (!ui || typeof ui.startSession !== 'function' || typeof ui.openSession !== 'function' || typeof sessions?.create !== 'function') return
+          const originalStart = ui.startSession
+          const originalOpen = ui.openSession
+          let creatingUngrouped = null
+          let navigationGeneration = 0
+          let internalOpenDepth = 0
+          const openInternally = (sessionId) => {
+            internalOpenDepth += 1
+            try { originalOpen.call(ui, sessionId) } finally { internalOpenDepth -= 1 }
+          }
+          const createUngroupedSession = (options) => {
+            if (creatingUngrouped !== null && creatingUngrouped.generation === navigationGeneration) return creatingUngrouped.task
+            const generation = ++navigationGeneration
+            const task = (async () => {
+              const requestedPreset = typeof options?.agentPreset === 'string' && options.agentPreset !== ''
+                ? options.agentPreset : undefined
+              // Reuse an existing unattached blank summary opportunistically.
+              // The host remains authoritative for cwd and preset placement:
+              // naming the candidate makes it validate both, and a refusal
+              // falls back once to a fresh unnamed creation using host defaults.
+              let candidate = null
+              try {
+                const list = sessions.list?.getSnapshot?.()
+                const workspaces = ctx.workspaces.list.getSnapshot()
+                const assigned = new Set(workspaces.items.flatMap(item => item.sessionIds ?? []))
+                const archived = new Set(workspaces.archivedSessionIds ?? [])
+                candidate = Object.values(list?.byId ?? {}).find(row => {
+                  if (row?.blank !== true || assigned.has(row.id) || archived.has(row.id)) return false
+                  if (requestedPreset === undefined) return true
+                  const listed = row.projectionValues?.agentPreset
+                  return typeof listed !== 'string' || listed === requestedPreset
+                }) ?? null
+              } catch { /* reuse is opportunistic */ }
+              let sessionId
+              let nameCandidate = candidate !== null
+              for (;;) {
+                const request = {}
+                if (requestedPreset !== undefined) request.agentPreset = requestedPreset
+                if (nameCandidate) request.sessionId = candidate.id
+                try {
+                  sessionId = await sessions.create(request)
+                  if (typeof sessionId !== 'string' || sessionId === '') throw new Error('missing session id')
+                  break
+                } catch (error) {
+                  const code = error?.rpcError?.code ?? error?.code
+                  if (nameCandidate && (code === 'session/conflict' || code === 'agent-preset/conflict')) {
+                    nameCandidate = false
+                    candidate = null
+                    continue
+                  }
+                  console.warn('ui-enhance: ungrouped session creation failed:', error)
+                  ctx.contextMenus.notify(t('toastUngroupedFailed'), false)
+                  return null
+                }
+              }
+              // Only an external navigation supersedes this request. Opening
+              // internally uses the captured native function and is guarded
+              // from the panel subscription, so it never counts as a conflict.
+              if (generation !== navigationGeneration) return sessionId
+              try {
+                openInternally(sessionId)
+              } catch (error) {
+                console.warn('ui-enhance: ungrouped session open failed:', error)
+                ctx.contextMenus.notify(t('toastUngroupedOpenFailed'), false)
+              }
+              return sessionId
+            })()
+            const entry = { generation, task }
+            creatingUngrouped = entry
+            const clear = () => { if (creatingUngrouped === entry) creatingUngrouped = null }
+            task.then(clear, clear)
+            return task
+          }
+          serviceCtx.effect(() => {
+            const wrappedOpen = function (sessionId, ...rest) {
+              if (internalOpenDepth === 0) navigationGeneration++
+              return originalOpen.call(this, sessionId, ...rest)
+            }
+            const wrapped = function (workspaceId, options) {
+              let needsDraft = false
+              try {
+                needsDraft = options !== null && typeof options === 'object'
+                  && (Object.hasOwn(options, 'prompt') || Object.hasOwn(options, 'whenDraftExists') || options.clearPreviousDraft === true)
+              } catch { needsDraft = true }
+              if (workspaceId === undefined && !needsDraft) return createUngroupedSession(options).then(id => id ?? undefined)
+              navigationGeneration++
+              return originalStart.call(this, workspaceId, options)
+            }
+            ui.startSession = wrapped
+            ui.openSession = wrappedOpen
+            const unsubscribePanel = serviceCtx.layout?.panelInfo?.subscribe?.(() => {
+              if (internalOpenDepth === 0) navigationGeneration++
+            })
+            return () => {
+              if (typeof unsubscribePanel === 'function') unsubscribePanel()
+              if (ui.startSession === wrapped) ui.startSession = originalStart
+              if (ui.openSession === wrappedOpen) ui.openSession = originalOpen
+            }
+          }, 'bettersidebar-groups: ungrouped new-session fallback')
+        }
+        // sessions/uiWorkspace are optional siblings, not part of this plugin's
+        // declared inject array. Reading ctx.sessions directly throws in Cordis
+        // before the optional callback can run; always enter through ctx.inject.
+        if (typeof ctx.inject === 'function') ctx.inject(['sessions', 'uiWorkspace'], installUngroupedSessions)
 
       const undoAction = (run) => ({
         label: t('toastUndo'),
@@ -4615,6 +5060,26 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         },
       }), 'bettersidebar-groups: group menu')
 
+      // Permanent single-session deletion (the host only exposes archive).
+      // Same bottom after-content block as archive, ordered immediately after it.
+      ctx.effect(() => ctx.contextMenus.register({
+        id: 'bettersidebarGroups.sessionActions',
+        target: 'session',
+        order: 650,
+        observe: () => [ctx.workspaces.list, ctx.locale],
+        resolve: (target) => {
+          const name = target.displayTitle || t('untitledSession')
+          return [{
+            id: 'delete-session',
+            label: t('deleteSession'),
+            icon: { key: 'workspace.delete' },
+            danger: true,
+            afterContent: true,
+            run: () => { sessionDeleteDialog.set({ sessionId: target.sessionId, name }) },
+          }]
+        },
+      }), 'bettersidebar-groups: session menu')
+
       const menuIcons = {
         'bsg.rename': IconEdit,
         'bsg.archive': IconArchive,
@@ -4632,7 +5097,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({
         name: 'shell.overlay',
         id: 'dsh-ui-enhance',
-      }, createOverlayComponent(ctx, store, t)))
+      }, createOverlayComponent(ctx, store, t, sessionDeleteDialog)))
 
       ctx.effect(() => {
         const floating = installFloatingSessionPanel(window)
@@ -4686,6 +5151,12 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         STORAGE_KEY,
         SESSION_FLOAT_STORAGE_KEY,
         CSS_TEXT,
+        createHeaderNewGroupIcon,
+        SVG_NS,
+        desiredHeaderActionsWidth,
+        streamInkBudgetAllows,
+        SessionDeleteDialog,
+        createOverlayComponent,
         railGridColumns,
         startPageTransition,
         popupOriginFor,
@@ -4717,6 +5188,8 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         text,
         zh,
         en,
+        sessionDeleteDialog,
+        performSessionDelete,
       },
     }
   },

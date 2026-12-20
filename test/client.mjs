@@ -21,7 +21,7 @@ assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale'
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
   CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
-  resetManaged, directOverflowButtons, text, zh, en,
+  resetManaged, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
 } = plugin.__test
 
 function memoryStorage() {
@@ -1229,5 +1229,52 @@ assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
 assert.equal(text(key => zh[key] ?? key, 'errLong', { max: 40 }), '分组名称不能超过 40 个字符')
 assert.equal(text(key => en[key] ?? key, 'toastArchived', { name: 'Focus' }), 'Archived group “Focus”')
 assert.equal(notifications > 0, true)
+// F1: the visible header action cluster needs room for the plugin's third
+// button; hidden still collapses through the host's search state.
+assert.equal(desiredHeaderActionsWidth(false), '92px')
+assert.equal(desiredHeaderActionsWidth(true), '0px')
+// The header new-group icon is built as a real SVG element in the SVG
+// namespace. A null-namespace element (for example one parsed from SVG markup
+// without xmlns) is treated as an unknown HTML element and never painted.
+assert.equal(SVG_NS, 'http://www.w3.org/2000/svg')
+const svgCreated = []
+const svgDoc = {
+  createElementNS(namespace, tag) {
+    const node = {
+      namespaceURI: namespace, tagName: tag, attributes: {}, children: [],
+      setAttribute(name, value) { this.attributes[name] = String(value) },
+      appendChild(child) { this.children.push(child); return child },
+    }
+    svgCreated.push(node)
+    return node
+  },
+}
+const headerIcon = createHeaderNewGroupIcon(svgDoc)
+assert.equal(headerIcon.namespaceURI, SVG_NS)
+assert.equal(headerIcon.tagName, 'svg')
+assert.equal(headerIcon.attributes.width, '16')
+assert.equal(headerIcon.attributes.height, '16')
+assert.equal(headerIcon.attributes.viewBox, '0 0 16 16')
+assert.equal(headerIcon.attributes.fill, 'none')
+assert.equal(headerIcon.attributes.stroke, 'currentColor')
+assert.equal(headerIcon.attributes['aria-hidden'], 'true')
+assert.equal(headerIcon.children.length, 5)
+assert.deepEqual(headerIcon.children.map(path => path.attributes.d), ['M2.4 4.1H9.9', 'M2.4 7.7H6.8', 'M2.4 11.3H6.8', 'M11.6 8.1V13.7', 'M8.8 10.9H14.4'])
+assert.equal(headerIcon.children.every(path => path.namespaceURI === SVG_NS && path.tagName === 'path'), true)
+assert.equal(svgCreated.every(node => node.namespaceURI === SVG_NS), true)
+// F6: ink budgets are per batch. Check every boundary instead of grepping the
+// implementation: >180 characters and >120 active glyphs fall back natively,
+// while later small batches remain eligible once capacity is available.
+assert.equal(streamInkBudgetAllows(180, 0, 0), true)
+assert.equal(streamInkBudgetAllows(181, 0, 0), false)
+assert.equal(streamInkBudgetAllows(1, 120, 0), false)
+assert.equal(streamInkBudgetAllows(1, 0, 120), true)
+assert.equal(streamInkBudgetAllows(1, 0, 121), false)
+assert.equal(streamInkBudgetAllows(1, 119, 1), true)
+assert.equal(streamInkBudgetAllows(1, 119, 2), false)
+assert.equal(streamInkBudgetAllows(1, 0, 1), true, 'a fresh small batch after budget pressure stays eligible')
+assert.equal(Object.hasOwn(plugin.__test, 'desiredHeaderActionsWidth'), true)
+assert.equal(zh.toastSessionDeleteUnsupported, '当前会话存储后端不支持删除，仅支持默认 JSONL 持久化')
+assert.equal(en.toastSessionDeleteUnsupported, 'This storage backend does not support deletion; only the default JSONL persistence is supported')
 unsubscribe()
 console.log('client model tests passed:', notifications, 'store notifications')
