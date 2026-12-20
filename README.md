@@ -12,8 +12,12 @@
 <a href="https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance"><img src="https://img.shields.io/npm/v/@moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=CB3837" alt="npm version" /></a>
 <a href="https://github.com/moyuer233/dsh-ui-enhance/releases"><img src="https://img.shields.io/github/v/release/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=2088FF" alt="release" /></a>
 <a href="https://github.com/moyuer233/dsh-ui-enhance/commits/main"><img src="https://img.shields.io/github/last-commit/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=2088FF" alt="last commit" /></a>
+<a href="https://github.com/moyuer233/dsh-ui-enhance/blob/main/LICENSE"><img src="https://img.shields.io/github/license/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=3DA639" alt="license MIT" /></a>
+<a href="#-安装" title="兼容 DSH ^0.3.0-rc.3"><img src="https://img.shields.io/badge/DSH-%5E0.3.0--rc.3-2088FF?style=flat-square&labelColor=161b22" alt="DSH compatibility" /></a>
 <a href="https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance"><img src="https://img.shields.io/npm/dm/@moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=3DA639" alt="downloads" /></a>
+<a href="https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance"><img src="https://img.shields.io/npm/dt/@moyuer233/dsh-ui-enhance?style=flat-square&label=total%20downloads&labelColor=161b22&color=CB3837" alt="total downloads" /></a>
 <a href="https://github.com/moyuer233/dsh-ui-enhance/stargazers"><img src="https://img.shields.io/github/stars/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=F5B301" alt="stars" /></a>
+<a href="https://github.com/moyuer233/dsh-ui-enhance/forks"><img src="https://img.shields.io/github/forks/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=8957E5" alt="forks" /></a>
 </div>
 
 <br>
