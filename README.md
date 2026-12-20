@@ -76,7 +76,7 @@
 
 ## 安装
 
-当前版本 `2.2.0`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
+当前版本 `2.2.1`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
 
 ```bash
 # 从 npm 安装（推荐）

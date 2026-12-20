@@ -4876,7 +4876,7 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
                 const assigned = new Set(workspaces.items.flatMap(item => item.sessionIds ?? []))
                 const archived = new Set(workspaces.archivedSessionIds ?? [])
                 candidate = Object.values(list?.byId ?? {}).find(row => {
-                  if (row?.blank !== true || assigned.has(row.id) || archived.has(row.id)) return false
+                  if (row?.blank !== true || row.origin !== undefined || row.parentId !== undefined || assigned.has(row.id) || archived.has(row.id)) return false
                   if (requestedPreset === undefined) return true
                   const listed = row.projectionValues?.agentPreset
                   return typeof listed !== 'string' || listed === requestedPreset
@@ -4893,8 +4893,11 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
                   if (typeof sessionId !== 'string' || sessionId === '') throw new Error('missing session id')
                   break
                 } catch (error) {
-                  const code = error?.rpcError?.code ?? error?.code
-                  if (nameCandidate && (code === 'session/conflict' || code === 'agent-preset/conflict')) {
+                  // Reusing a blank is only an optimization. The cached summary can
+                  // still name a session the Host refuses to reuse (for example a
+                  // delegated blank reported as session/agent-busy, or a stale-cwd
+                  // conflict). Never let that rejection block a fresh unnamed create.
+                  if (nameCandidate) {
                     nameCandidate = false
                     candidate = null
                     continue

@@ -339,14 +339,46 @@ assert.equal(await ctx.uiWorkspace.startSession(), 'session-fresh-default', 'hos
 assert.deepEqual(createdSessions, [{ sessionId: 'blank-old-cwd' }, {}])
 assert.deepEqual(openedSessions, ['session-fresh-default'])
 
+// Regression: the retained catalog contains delegated blank rows. They are
+// never ordinary-session reuse candidates, even when they sort first.
 resetCreation()
-sessionList = { byId: { 'blank-error': { id: 'blank-error', blank: true, projectionValues: {} } } }
-createImpl = async () => { throw Object.assign(new Error('boom'), { name: 'SessionCreateError', rpcError: { code: 'session/internal' } }) }
+sessionList = { byId: {
+  'subagent-blank': { id: 'subagent-blank', blank: true, origin: 'subagent', parentId: 'session-parent', projectionValues: {} },
+  'ordinary-blank': { id: 'ordinary-blank', blank: true, projectionValues: {} },
+} }
+assert.equal(await ctx.uiWorkspace.startSession(), 'ordinary-blank')
+assert.deepEqual(createdSessions, [{ sessionId: 'ordinary-blank' }])
+assert.deepEqual(openedSessions, ['ordinary-blank'])
+
+resetCreation()
+sessionList = { byId: { 'subagent-only': { id: 'subagent-only', blank: true, origin: 'subagent', projectionValues: {} } } }
+assert.equal(await ctx.uiWorkspace.startSession(), 'session-ungrouped-1', 'delegated blanks are ignored and a fresh ungrouped session is created')
+assert.deepEqual(createdSessions, [{}])
+assert.deepEqual(openedSessions, ['session-ungrouped-1'])
+
+// A cached row can look ordinary yet still be refused by the Host. The real
+// v2.2.0 failure was session/agent-busy (owned by subagent routing). Any
+// candidate refusal falls back once to a fresh unnamed create.
+resetCreation()
+sessionList = { byId: { 'stale-looking-ordinary': { id: 'stale-looking-ordinary', blank: true, projectionValues: {} } } }
+createImpl = async request => {
+  if (request.sessionId) throw Object.assign(new Error('session create failed'), { name: 'SessionCreateError', rpcError: { code: 'session/agent-busy', message: 'owned by subagent routing' } })
+  return 'session-fresh-after-busy'
+}
+const noticesBeforeFallback = notices.length
+assert.equal(await ctx.uiWorkspace.startSession(), 'session-fresh-after-busy')
+assert.deepEqual(createdSessions, [{ sessionId: 'stale-looking-ordinary' }, {}])
+assert.deepEqual(openedSessions, ['session-fresh-after-busy'])
+assert.equal(notices.length, noticesBeforeFallback, 'successful fallback is silent')
+
+// A genuine failure of the final unnamed request is reported once and not retried.
+resetCreation()
+createImpl = async () => { throw Object.assign(new Error('boom'), { name: 'SessionCreateError', rpcError: { code: 'gateway/internal' } }) }
 const noticesBeforeUngroupedFailure = notices.length
 assert.equal(await ctx.uiWorkspace.startSession(), undefined)
-assert.equal(createdSessions.length, 1, 'non-conflict failures are not retried')
+assert.equal(createdSessions.length, 1, 'the final unnamed create is attempted once')
 assert.equal(openedSessions.length, 0)
-assert.equal(notices.length, noticesBeforeUngroupedFailure + 1)
+assert.equal(notices.length, noticesBeforeUngroupedFailure + 1, 'only one failure notice')
 assert.equal(notices.at(-1).message, '无法创建未分组会话')
 
 resetCreation()
