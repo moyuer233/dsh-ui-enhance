@@ -20,8 +20,8 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
-  resetManaged, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
+  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  resetManaged, paintGuideNodes, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
 } = plugin.__test
 
 function memoryStorage() {
@@ -730,6 +730,32 @@ assert.match(CSS_TEXT, /\.bsg-popover:not\(\.bsg-exit-ghost\)\) > :nth-child\(7\
 assert.match(CSS_TEXT, /@keyframes bsg-activity-row-in[\s\S]*?translate:\s*0 4px/)
 assert.match(CSS_TEXT, /@keyframes bsg-drop-line-grow[\s\S]*?scaleX\(0\.12\)/)
 assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp-dragging\]\s*\{\s*scale:\s*1\.014/)
+// Whole-sidebar collapse / expand: the six nav icons and native toggle
+// are shared elements that morph between the wide nav, compact row and rail.
+assert.equal(RAIL_MOTION.durationMs, 480)
+assert.equal(RAIL_MOTION.glyphEase, 'cubic-bezier(0.16, 1, 0.3, 1)')
+assert.equal(RAIL_MOTION.settleMs, 300)
+assert.deepEqual(railGlyphKeyframes(
+  { left: 13.5, top: 153.5, width: 17, height: 17 },
+  { left: 23, top: 62, width: 22, height: 22 },
+), [
+  { transform: 'translate3d(-12px, 89px, 0) scale(0.7727, 0.7727)' },
+  { transform: 'translate3d(0px, 0px, 0) scale(1, 1)' },
+])
+assert.deepEqual(railGlyphKeyframes(
+  { left: 23, top: 62, width: 22, height: 22 },
+  { left: 13.5, top: 153.5, width: 17, height: 17 },
+), [
+  { transform: 'translate3d(12px, -89px, 0) scale(1.2941, 1.2941)' },
+  { transform: 'translate3d(0px, 0px, 0) scale(1, 1)' },
+])
+assert.equal(railGlyphKeyframes({ left: 2, top: 3, width: 22, height: 22 }, { left: 2, top: 3, width: 22, height: 22 }), null)
+assert.equal(railGlyphKeyframes({ left: 0, top: 0, width: 0, height: 0 }, { left: 0, top: 0, width: 22, height: 22 }), null)
+assert.match(CSS_TEXT, /\[data-bsg-rail\] \[class\*="_panelGlyph"\],\s*html\[data-windows-titlebar\] \[data-bsg-rail\] \[data-sidebar-toggle\]\s*\{[^}]*transform-origin:\s*center;[^}]*will-change:\s*transform;/s)
+assert.match(SOURCE, /if \(!reducedNavMotion\(\)\) animateRailTransition\(previousPose, pose, collapsed\)/)
+assert.match(SOURCE, /if \(after\.toggle\) fly\(before\.toggle, after\.toggle\)/)
+assert.match(SOURCE, /duration: RAIL_MOTION\.settleMs, delay: RAIL_MOTION\.settleDelayMs/)
+assert.match(SOURCE, /cancelRailAnimations\(\)[\s\S]*railCollapsed = null[\s\S]*railPose = null/)
 assert.match(CSS_TEXT, /@keyframes bsg-return-in[\s\S]*?translate:\s*-6px 0/)
 assert.match(CSS_TEXT, /@keyframes bsg-dialog-child[\s\S]*?translate:\s*0 6px/)
 assert.match(CSS_TEXT, /\.bsg-modal-dialog:not\(\.bsg-exit-ghost\) > :nth-child\(2\)\s*\{\s*animation-delay:\s*30ms/)
@@ -777,9 +803,9 @@ assert.doesNotMatch(SOURCE, /FolderIcon|bsg-header-folder/)
 assert.match(CSS_TEXT, /@keyframes bsg-underline-sweep\s*\{\s*from\s*\{\s*transform:\s*translateX\(-120%\);\s*\}\s*to\s*\{\s*transform:\s*translateX\(340%\);\s*\}\s*\}/)
 assert.match(SOURCE, /dot\.selected \? ' bsg-guide-dot--selected' : ''/)
 assert.match(SOURCE, /const DOT_TEXT_GAP = 7/)
-assert.match(SOURCE, /titleRect\.left - clip\.left - DOT_TEXT_GAP/)
+assert.match(SOURCE, /titleRect\.left - guideOriginX - DOT_TEXT_GAP/)
 assert.match(SOURCE, /const UNDERLINE_RIGHT_GAP = 10/)
-assert.match(SOURCE, /className: `bsg-session-underline\$\{line\.running \? ' bsg-session-underline--running' : ''\}`/)
+assert.match(SOURCE, /const className = `bsg-session-underline\$\{line\.running \? ' bsg-session-underline--running' : ''\}`/)
 assert.match(SOURCE, /className: 'bsg-header-groupicon'/)
 assert.match(SOURCE, /h\(GroupGlyphIcon, \{ open: !group\.collapsed \}\)/)
 assert.match(SOURCE, /h\(TriangleIcon\)/)
@@ -1194,6 +1220,98 @@ assert.equal(normalList.style.display, 'flex')
 const searchList = { ...normalList, classList: new Set(['x_searchTree_abc']), getBoundingClientRect: () => fakeRect(0, 100, 260, 200) }
 emptyArea.querySelector = selector => selector === '[role="tree"]' ? searchList : null
 assert.equal(synchronizeSidebar(emptyState, new Set(), true, createManaged()), null)
+// Native-scroll guide layer: content-anchored decorations are painted once
+// inside the host tree and reused while a scroll container moves the tree.
+assert.match(CSS_TEXT, /\.bsg-guide-layer\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;[^}]*contain:\s*paint/)
+assert.match(SOURCE, /setStyle\(list, 'position', 'relative'\)/)
+assert.match(SOURCE, /list\.appendChild\(layer\)/)
+assert.match(SOURCE, /paintGuideNodes\(managed, list, listRect, guides\)/)
+// Native workspace-list scrolling: one real inner scroller for wheel/touch and
+// middle-button autoscroll. The compact fold adds the same 174px back below the
+// content, so the inner scroll range and scrollTop survive the transition.
+assert.match(CSS_TEXT, /nav\[class\*="_panelList"\] ~ \[class\*="_regionArea"\] \[data-sidebar-list-area\]\s*\{[^}]*overflow-y:\s*auto\s*!important;[^}]*overscroll-behavior-y:\s*contain;[^}]*max-height:\s*calc\(100cqh - 256px\)\s*!important/s)
+assert.match(CSS_TEXT, /nav\[class\*="_panelList"\]\[data-bsg-nav-compact\] ~ \[class\*="_regionArea"\] \[data-sidebar-list-area\]\s*\{[^}]*max-height:\s*calc\(100cqh - 82px\)\s*!important/s)
+assert.match(CSS_TEXT, /\[role="tree"\]\s*\{\s*flex:\s*0 0 auto\s*!important;\s*height:\s*auto\s*!important;\s*min-height:\s*max-content\s*!important/s)
+assert.match(CSS_TEXT, /\[data-bsg-nav-compact\][^{}]*\[role="tree"\]::after\s*\{[^}]*order:\s*2147483647;/s)
+assert.match(CSS_TEXT, /\[data-bsg-nav-compact\][^{}]*\[role="tree"\]::after\s*\{[^}]*content:\s*'';[^}]*flex:\s*0 0 174px;[^}]*height:\s*174px;/s)
+// preserveNativeScrollRange: (100cqh - 82) - (100cqh - 256) == 174px, the
+// exact flow-height reduction from the 202px labelled nav to its 28px form.
+assert.equal(256 - 82, 174)
+assert.equal(202 - 28, 174)
+assert.doesNotMatch(SOURCE, /addEventListener\(['"](wheel|touchstart|touchmove|mousedown)/)
+assert.doesNotMatch(SOURCE, /key: 'guide-paths'/)
+assert.doesNotMatch(SOURCE, /key: .guide-dot:/)
+assert.doesNotMatch(SOURCE, /key: .session-underline:/)
+class FakeGuideNode {
+  constructor(tag, doc) {
+    this.tagName = tag; this.ownerDocument = doc; this.children = []; this.parentNode = null
+    this.attributes = new Map(); this.style = {}; this.className = ''
+  }
+  get firstChild() { return this.children[0] ?? null }
+  setAttribute(name, value) { this.attributes.set(name, String(value)) }
+  getAttribute(name) { return this.attributes.get(name) ?? null }
+  appendChild(child) { if (child.parentNode) child.remove(); child.parentNode = this; this.children.push(child); return child }
+  removeChild(child) { const index = this.children.indexOf(child); if (index >= 0) this.children.splice(index, 1); child.parentNode = null; return child }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this) }
+}
+const fakeGuidesDoc = {
+  createElement: tag => new FakeGuideNode(tag, fakeGuidesDoc),
+  createElementNS: (_ns, tag) => new FakeGuideNode(tag, fakeGuidesDoc),
+}
+const nativeTree = new FakeGuideNode('DIV', fakeGuidesDoc)
+const nativeManaged = createManaged()
+const nativeRect = { left: 8, top: 396, width: 264, height: 652 }
+const nativeGuides = {
+  paths: ['M 20 176 L 20 259 Q 20 266 27 266 L 41 266', 'M 20 191 Q 20 198 27 198 L 41 198'],
+  dots: [{ left: 33, top: 198, selected: false }, { left: 33, top: 266, selected: true }],
+  underlines: [{ left: 40, top: 26, width: 226, running: false }, { left: 40, top: 60, width: 226, running: true }],
+}
+assert.equal(paintGuideNodes(nativeManaged, nativeTree, nativeRect, nativeGuides), true)
+const nativeLayer = nativeTree.children.at(-1)
+assert.equal(nativeLayer.parentNode, nativeTree)
+assert.equal(nativeLayer.className, 'bsg-guide-layer')
+assert.equal(nativeLayer.attributes.get('aria-hidden'), 'true')
+assert.equal(nativeLayer.children.length, 5)
+const nativeSvg = nativeLayer.children[0]
+assert.equal(nativeSvg.getAttribute('class'), 'bsg-guide-svg')
+assert.equal(nativeSvg.getAttribute('width'), '264')
+assert.equal(nativeSvg.getAttribute('height'), '652')
+assert.equal(nativeSvg.getAttribute('viewBox'), '0 0 264 652')
+assert.deepEqual(nativeSvg.children.map(path => path.getAttribute('d')), nativeGuides.paths)
+assert.equal(nativeLayer.children[1].className, 'bsg-guide-dot')
+assert.equal(nativeLayer.children[1].style.left, '33px')
+assert.equal(nativeLayer.children[1].style.top, '198px')
+assert.equal(nativeLayer.children[2].className, 'bsg-guide-dot bsg-guide-dot--selected')
+assert.equal(nativeLayer.children[3].className, 'bsg-session-underline')
+assert.equal(nativeLayer.children[3].style.width, '226px')
+assert.equal(nativeLayer.children[4].className, 'bsg-session-underline bsg-session-underline--running')
+const firstDotNode = nativeLayer.children[1]
+const firstPathNode = nativeSvg.children[0]
+// Same geometry while the scroll container slides the tree upward: reuse all
+// nodes, moving no style, transform or top/left on the guide layer itself.
+assert.equal(paintGuideNodes(nativeManaged, nativeTree, { ...nativeRect, top: 360 }, nativeGuides), true)
+assert.equal(nativeLayer.children[1], firstDotNode)
+assert.equal(nativeSvg.children[0], firstPathNode)
+assert.equal(nativeLayer.style.transform, undefined)
+assert.equal(nativeSvg.children.length, 2)
+// Selection/running changes update the existing nodes in place.
+assert.equal(paintGuideNodes(nativeManaged, nativeTree, { ...nativeRect, top: 360 }, {
+  paths: nativeGuides.paths,
+  dots: [{ left: 33, top: 198, selected: true }],
+  underlines: [{ left: 40, top: 60, width: 200, running: false }],
+}), true)
+assert.equal(nativeLayer.children[1], firstDotNode)
+assert.equal(firstDotNode.className, 'bsg-guide-dot bsg-guide-dot--selected')
+assert.equal(nativeLayer.children[2].className, 'bsg-session-underline')
+assert.equal(nativeLayer.children[2].style.width, '200px')
+assert.equal(nativeLayer.children.length, 3)
+// Reset removes our layer and restores the list's inline styles.
+nativeTree.style.position = 'relative'
+nativeManaged.lists.set(nativeTree, {})
+resetManaged(nativeManaged)
+assert.equal(nativeTree.children.length, 0)
+assert.equal(nativeTree.style.position, '')
+assert.equal(nativeManaged.guides, null)
 delete globalThis.document
 
 // Dissolve undo never steals a member regrouped after the dissolve and never

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { apply as applyMonitorHost } from './lib/monitor-host.mjs'
 
 const DELETE_ROUTE = '/bsg/session/delete'
 const MAX_SESSION_ID_LENGTH = 4096
@@ -385,6 +386,9 @@ export function createSessionDeleteController(webCtx, options = {}) {
 
 export function apply(ctx) {
   ctx.inject(['webServer'], (webCtx) => {
+    // Integrated DeepSeek platform monitor (balance / token / cost / config / SSE).
+    // It deliberately excludes the upstream plugin's local usage proxy and CLI.
+    applyMonitorHost(webCtx)
     const controller = createSessionDeleteController(webCtx)
     webCtx.effect(() => {
       const unregister = webCtx.webServer.register({

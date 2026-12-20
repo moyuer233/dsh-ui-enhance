@@ -7,6 +7,10 @@
  * it: it lays the same row sections out under custom group headers, draws the
  * headers and drop affordances in `shell.overlay`, and adds structured items
  * to the host's own context menus. No Harness Client package is imported.
+ *
+ * The ambient random dot-matrix whale adapts the MIT-licensed
+ * @deepseek-ai/dsh-client-ui-brand-official dotted-frame renderer; see
+ * THIRD_PARTY_NOTICES.md for attribution.
  */
 window.__ModuleLoader__.load({
   id: '@moyuer233/dsh-ui-enhance',
@@ -16,6 +20,2333 @@ window.__ModuleLoader__.load({
       useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
     } = React
     const h = React.createElement
+
+    // Integrated DeepSeek monitor browser half (from moyuer233/dsh-deepseek-monitor, MIT).
+    // Keeps balance / token / cost panels, config, alerts and native top-up.
+    // The optional local usage proxy and its detail/stats panel are intentionally absent.
+    function createIntegratedMonitorPlugin(require) {
+var module = { exports: {} };
+		var exports = module.exports;
+		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+		let react = require("react");
+		let react_dom = require("react-dom");
+		// DSH 共享 UI 原子：余额提醒直接复用宿主的 Modal / Button，外观随宿主主题。
+		let { Modal: DshModal, Button: DshButton } = require("@deepseek-ai/dsh-client-ui-primitives/client");
+
+		//#region 字典
+		const zh = {
+			"balance": "余额",
+			"bonus": "赠送",
+			"month": "本月",
+			"month.tokens": "本月 Token",
+			"month.cost": "本月费用",
+			"today": "今日",
+			"today.tokens": "总量",
+			"today.prompt": "输入(含缓存)",
+			"today.completion": "输出",
+			"today.cacheHit": "缓存命中",
+			"today.cacheMiss": "缓存未命中",
+			"today.cost": "费用",
+			"today.total": "今日 Token 总量",
+			"refresh": "刷新",
+			"updated": "更新于",
+			"loading": "加载中…",
+			"noToken.title": "未配置平台 Token",
+			"noToken.hint": "在 DSH 里登录 DeepSeek 账号（设置 → 账号），或在面板里手动获取 token",
+			"fetchFailed": "获取失败",
+			"config": "配置",
+			"config.title": "显示项",
+			"config.desc": "滑块控制显示/隐藏",
+			"cfg.drag.hint": "可以通过拖动显示块来调整顺序",
+			"cfg.lowBalance": "余额不足提醒",
+			"cfg.lowBalance.desc": "余额低于阈值时弹窗提醒",
+			"cfg.lowBalance.threshold": "低于此余额就提醒（¥）",
+			"cfg.lowBalance.interval": "重复提醒间隔（小时）",
+			"cfg.lowBalance.hint": "余额第一次跌破阈值会立刻弹；一直没处理时，每隔「重复提醒间隔」再弹一次。「今天不再提醒」静默到次日零点，余额回到阈值以上会自动解除静默。",
+			"alert.title": "余额不足",
+			"alert.balance": "当前余额",
+			"alert.threshold": "提醒阈值",
+			"alert.topup": "去充值",
+			"alert.muteToday": "今天不再提醒",
+			"alert.close": "知道了",
+			"alert.closeLabel": "关闭",
+			"topup.back": "返回 DeepSeek Harness",
+			"topup.loading": "正在打开充值页…",
+			"cfg.balance": "余额",
+			"cfg.balance.desc": "账户余额（¥，含赠送）",
+			"balance.bonusTag": "赠送",
+			"cfg.dayTokens": "日 Token",
+			"cfg.dayTokens.desc": "今日 Token 总量（含缓存）",
+			"cfg.dayCost": "日费用",
+			"cfg.dayCost.desc": "今日花费（¥）",
+			"cfg.monthTokens": "月 Token",
+			"cfg.monthTokens.desc": "本月 Token 总量",
+			"cfg.monthCost": "月费用",
+			"cfg.monthCost.desc": "本月花费（¥）",
+			"cfg.totalTokens": "Token 总量",
+			"cfg.totalTokens.desc": "累计 Token 总量",
+			"cfg.totalCost": "总费用",
+			"cfg.totalCost.desc": "累计花费（¥）",
+			"cfg.sidebar": "侧边栏底部",
+			"cfg.sidebar.desc": "在左侧边栏底部竖排显示",
+			"cfg.sidebar.items": "侧边栏显示项",
+			"cfg.sidebar.items.hint": "侧边栏独立配置，可以通过拖动来调整顺序",
+			"token.section": "平台 Token",
+			"token.signedOutHint": "去「设置 → 账号」登录 DeepSeek，登录后自动生效",
+			"token.advanced": "高级：手动获取",
+			"token.open": "打开平台页面",
+			"token.bookmark": "🔑 获取 Token（拖我到书签栏）",
+			"token.bookmark.hint": "拖动上方链接到书签栏；登录平台页后点击书签即自动复制 Token",
+			"token.copyBookmark": "复制书签链接",
+			"token.copySnippet": "复制控制台代码（备用）",
+			"token.readClipboard": "从剪贴板读取",
+			"token.input": "在此粘贴 userToken…（自动去除引号）",
+			"token.save": "保存",
+			"token.saved": "已保存，正在刷新…",
+			"token.copied": "已复制，去平台页面执行（书签/控制台皆可）",
+			"token.clipboardFail": "读取剪贴板失败：请直接 Ctrl+V 粘贴",
+			"token.status.ok": "数据正常 ✓",
+			"token.status.account": "已通过 DSH 账号登录",
+			"token.status.manual": "正在使用手动 Token",
+			"token.status.none": "未登录",
+			"token.accountPriority": "账号登录优先；要用手填 token，请先在 DSH 退出账号",
+			"token.status.missing": "未配置 Token",
+			"token.status.invalid": "Token 无效或平台异常",
+			"seg.day": "日",
+			"seg.dayCost": "日费",
+			"seg.month": "月",
+			"seg.monthCost": "月费",
+			"seg.total": "总量",
+			"seg.totalCost": "总费",
+			"cfg.lang": "语言",
+			"cfg.key": "API Key",
+			"cfg.key.all": "全部 Key",
+			"cfg.key.hint": "与平台页面的「API Key」筛选同口径",
+			"total.tokens": "累计 Token",
+			"total.cost": "累计费用",
+			"detail": "详情",
+			"open.platform": "打开平台充值页",
+			"open.platform.short": "充值",
+			"balance.tooltip": "DeepSeek 平台用量（长按可拖动排序）"
+		};
+		const en = {
+			"balance": "Balance",
+			"bonus": "Bonus",
+			"month": "This month",
+			"month.tokens": "Tokens",
+			"month.cost": "Cost",
+			"today": "Today",
+			"today.tokens": "Total",
+			"today.prompt": "Input (incl. cache)",
+			"today.completion": "Output",
+			"today.cacheHit": "Cache hit",
+			"today.cacheMiss": "Cache miss",
+			"today.cost": "Cost",
+			"today.total": "Today total tokens",
+			"refresh": "Refresh",
+			"updated": "Updated",
+			"loading": "Loading…",
+			"noToken.title": "Platform token missing",
+			"noToken.hint": "Sign in to DeepSeek under Settings → Account, or get a token manually in the panel",
+			"fetchFailed": "Fetch failed",
+			"config": "Settings",
+			"config.title": "Display items",
+			"config.desc": "Switches control visibility",
+			"cfg.drag.hint": "You can drag the blocks to change their order.",
+			"cfg.lowBalance": "Low-balance alert",
+			"cfg.lowBalance.desc": "Popup when the balance drops below the threshold",
+			"cfg.lowBalance.threshold": "Alert below this balance (¥)",
+			"cfg.lowBalance.interval": "Repeat reminder interval (hours)",
+			"cfg.lowBalance.hint": "The first drop below the threshold pops up right away; while the balance stays below it, the popup repeats once per \"repeat reminder interval\". \"Don't remind me today\" stays quiet until midnight, and the mute clears automatically once the balance is back above the threshold.",
+			"alert.title": "Low balance",
+			"alert.balance": "Current balance",
+			"alert.threshold": "Threshold",
+			"alert.topup": "Top up",
+			"alert.muteToday": "Don't remind me today",
+			"alert.close": "Got it",
+			"alert.closeLabel": "Close",
+			"topup.back": "Back to DeepSeek Harness",
+			"topup.loading": "Opening top-up page…",
+			"cfg.balance": "Balance",
+			"cfg.balance.desc": "Account balance (¥, incl. bonus)",
+			"balance.bonusTag": " bonus",
+			"cfg.dayTokens": "Day tokens",
+			"cfg.dayTokens.desc": "Today total tokens (incl. cache)",
+			"cfg.dayCost": "Day cost",
+			"cfg.dayCost.desc": "Today spend (¥)",
+			"cfg.monthTokens": "Month tokens",
+			"cfg.monthTokens.desc": "Month-to-date tokens",
+			"cfg.monthCost": "Month cost",
+			"cfg.monthCost.desc": "Month-to-date spend (¥)",
+			"cfg.totalTokens": "Total tokens",
+			"cfg.totalTokens.desc": "Cumulative tokens",
+			"cfg.totalCost": "All-time cost",
+			"cfg.totalCost.desc": "Cumulative spend (¥)",
+			"cfg.sidebar": "Sidebar footer",
+			"cfg.sidebar.desc": "Vertical stack at the bottom of the left sidebar",
+			"cfg.sidebar.items": "Sidebar items",
+			"cfg.sidebar.items.hint": "The sidebar is configured independently — drag the rows to change their order.",
+			"token.section": "Platform token",
+			"token.signedOutHint": "Sign in to DeepSeek under Settings → Account; it takes effect automatically",
+			"token.advanced": "Advanced: get a token manually",
+			"token.open": "Open platform page",
+			"token.bookmark": "🔑 Get Token (drag me to the bookmarks bar)",
+			"token.bookmark.hint": "Drag the link above to the bookmarks bar; click it on the platform page to auto-copy the token",
+			"token.copyBookmark": "Copy bookmark link",
+			"token.copySnippet": "Copy console code (fallback)",
+			"token.readClipboard": "Read from clipboard",
+			"token.input": "Paste userToken here… (quotes auto-stripped)",
+			"token.save": "Save",
+			"token.saved": "Saved, refreshing…",
+			"token.copied": "Copied — run it on the platform page (bookmark or console)",
+			"token.clipboardFail": "Clipboard read failed: paste with Ctrl+V instead",
+			"token.status.ok": "Data OK ✓",
+			"token.status.account": "Signed in via DSH account",
+			"token.status.manual": "Using a manually saved token",
+			"token.status.none": "Not signed in",
+			"token.accountPriority": "The DSH account takes precedence; sign out in DSH to use a pasted token",
+			"token.status.missing": "Token missing",
+			"token.status.invalid": "Invalid token or platform error",
+			"seg.day": "Day",
+			"seg.dayCost": "Day cost",
+			"seg.month": "Month",
+			"seg.monthCost": "Month cost",
+			"seg.total": "Total",
+			"seg.totalCost": "Total cost",
+			"total.tokens": "Total tokens",
+			"total.cost": "Total cost",
+			"detail": "Details",
+			"open.platform": "Open platform top-up page",
+			"open.platform.short": "Top up",
+			"balance.tooltip": "DeepSeek platform usage (long-press to reorder)",
+			"cfg.lang": "Language",
+			"cfg.key": "API Key",
+			"cfg.key.all": "All keys",
+			"cfg.key.hint": "Same scope as the API Key filter on the platform page"
+		};
+		//#endregion
+
+		//#region 语言（插件独立语言选择，默认中文，不受应用界面语言影响）
+		const DICTS = { zh, en };
+		function trKey(lang, key) {
+			const dict = DICTS[lang] || DICTS.zh;
+			return (dict && dict[key]) || zh[key] || key;
+		}
+		//#endregion
+
+		//#region 工具函数
+		function fmtCny(n) {
+			const v = Number(n ?? 0);
+			return Number.isFinite(v) ? `¥${v.toFixed(2)}` : "—";
+		}
+		/** 赠送余额用强调色标出，与正文区分；兼容 0.1 / 0.2 的主题变量名。 */
+		const BONUS_COLOR = "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))";
+		/**
+		 * 余额合计 = 充值余额 + 赠送余额。
+		 * 面板只显示合计，赠送部分用括号跟在后面并单独上色（示例：¥100(¥50赠送)）。
+		 */
+		function balanceParts(summary) {
+			const normal = Number(summary?.balance);
+			const bonus = Number(summary?.bonusBalance);
+			const n = Number.isFinite(normal) ? normal : 0;
+			const b = Number.isFinite(bonus) ? bonus : 0;
+			return { total: n + b, bonus: b };
+		}
+		/** 赠送括号文案；没有赠送时返回空串。 */
+		function bonusTextOf(summary, tr) {
+			const bonus = balanceParts(summary).bonus;
+			return bonus > 0 ? `(${fmtCny(bonus)}${tr("balance.bonusTag")})` : "";
+		}
+		function fmtTokens(n) {
+			const v = Number(n ?? 0);
+			if (!Number.isFinite(v)) return "—";
+			if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+			if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+			if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+			return String(v);
+		}
+		function fmtTime(iso) {
+			if (!iso) return "";
+			const d = new Date(iso);
+			const p = (x) => String(x).padStart(2, "0");
+			return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+		}
+		const CFG_KEY = "dsh.dsm-usage.config";
+		/**
+		 * 余额不足提醒的运行期状态（上次提醒时间 / 静默到何时）。
+		 *
+		 * 刻意只写 localStorage，不走 updateCfg：updateCfg 会把**整份** currentCfg POST 给宿主，
+		 * 而提醒是在"数据刚到"时就可能触发的——那一刻宿主配置（语言/顺序/Key/开关）也许还没
+		 * 加载回来，一写就会把用户设置覆盖成默认值。
+		 */
+		const ALERT_STATE_KEY = "dsh.dsm-usage.alert-state";
+		function loadAlertState() {
+			try {
+				const raw = JSON.parse(localStorage.getItem(ALERT_STATE_KEY) || "{}");
+				return { lastShownAt: Number(raw.lastShownAt) || 0, mutedUntil: Number(raw.mutedUntil) || 0 };
+			} catch {
+				return { lastShownAt: 0, mutedUntil: 0 };
+			}
+		}
+		function saveAlertState(next) {
+			try {
+				localStorage.setItem(ALERT_STATE_KEY, JSON.stringify(next));
+			} catch {
+				/* 存不下就只在本次会话内生效 */
+			}
+			return next;
+		}
+		// 默认顺序与开关：余额开、日Token开、月Token关、日费用开、月费用关、总费用开、Token总量开；
+		// 侧边栏底部默认关。
+		const ITEM_KEYS = ["balance", "dayTokens", "monthTokens", "dayCost", "monthCost", "totalCost", "totalTokens"];
+		/** 长按多久进入拖动排序（毫秒）。到点之前松开就当普通点击（打开详情）。 */
+		const LONG_PRESS_MS = 250;
+		/** 长按成立前允许的抖动（像素）：超过就说明是在划选/点击，不进入拖动。 */
+		const MOVE_TOLERANCE_PX = 6;
+		const CFG_DEFAULTS = {
+			balance: true,
+			dayTokens: true,
+			monthTokens: false,
+			dayCost: true,
+			monthCost: false,
+			totalCost: true,
+			totalTokens: true,
+			sidebar: false,
+			lang: "zh",
+			keyTrackingId: "all",
+			lowBalanceAlert: true,
+			lowBalanceThreshold: 5,
+			lowBalanceIntervalMin: 360,
+			order: [...ITEM_KEYS],
+		};
+		/** 数字配置项的兜底与钳制：手改/旧版写歪了也不至于弹出 NaN 或每次轮询都提醒。 */
+		function clampNum(value, min, max, fallback) {
+			const n = Number(value);
+			if (!Number.isFinite(n)) return fallback;
+			return Math.min(max, Math.max(min, n));
+		}
+		/** 必须是"真数字"才认（`Number(null)` 是 0，会把"拿不到余额"当成余额 0 去弹窗）。 */
+		function strictNum(value) {
+			if (typeof value === "number") return Number.isFinite(value) ? value : null;
+			if (typeof value === "string" && value.trim() !== "") {
+				const n = Number(value);
+				return Number.isFinite(n) ? n : null;
+			}
+			return null;
+		}
+		/** 余额是否已回到阈值以上（回到以上就清静默记录，下次再跌破立刻提醒）。 */
+		function lowBalanceRecovered(balance, threshold) {
+			const bal = strictNum(balance);
+			const thr = clampNum(threshold, 0, 100000, CFG_DEFAULTS.lowBalanceThreshold);
+			return bal === null || bal >= thr; // 拿不到余额时按"已回升"处理（只影响静默记录）
+		}
+		/**
+		 * 余额不足提醒此刻该不该弹（纯函数，便于自检）。三道门槛：
+		 * 开关打开 / 余额低于阈值 / 不在静默期（「今天不再提醒」与「提醒间隔」）。
+		 */
+		function shouldAlertLowBalance(input) {
+			if (!input || input.enabled !== true) return false;
+			const bal = strictNum(input.balance);
+			const thr = clampNum(input.threshold, 0, 100000, CFG_DEFAULTS.lowBalanceThreshold);
+			if (bal === null || bal >= thr) return false;
+			const now = Number(input.now);
+			if (!Number.isFinite(now)) return false;
+			if (now < Number(input.mutedUntil || 0)) return false;
+			const intervalMs = clampNum(input.intervalMin, 1, 10080, CFG_DEFAULTS.lowBalanceIntervalMin) * 60000;
+			const last = Number(input.lastShownAt || 0);
+			if (last > 0 && now - last < intervalMs) return false;
+			return true;
+		}
+		const TOP_UP_URL = "https://platform.deepseek.com/top_up";
+		/** DSH Desktop 的 preload 只在其主窗口暴露原生充值桥；普通浏览器里没有。 */
+		function nativeTopUpBridge(host) {
+			const bridge = host && host.dshPlatform;
+			return bridge && typeof bridge.open === "function" && typeof bridge.close === "function" ? bridge : null;
+		}
+		/** 原来的充值入口：交给系统默认浏览器打开平台充值页（原生入口不可用或失败时的回退）。 */
+		function openTopUpInBrowser() {
+			try {
+				window.open(TOP_UP_URL, "_blank", "noopener,noreferrer");
+			} catch {
+				/* 浏览器入口也打不开时没有其它兜底 */
+			}
+		}
+		/**
+		 * 充值入口路由：有 DSH Desktop 原生桥时默认走应用内原生页，否则直接走浏览器入口。
+		 * @returns {"native"|"browser"} 实际选择的入口。
+		 */
+		function chooseTopUpEntry(host, openNative) {
+			if (nativeTopUpBridge(host)) {
+				openNative();
+				return "native";
+			}
+			openTopUpInBrowser();
+			return "browser";
+		}
+		/**
+		 * 在 DSH Desktop 的原生 WebContentsView 里打开充值页。open 成功才通知 onReady；
+		 * 打开失败或随后同步边界失败，只通知一次 onFailed（由调用方回退浏览器）。
+		 * @returns {{dispose: () => void}} 退出应用内充值页时调用 dispose，销毁原生视图并停止监听尺寸。
+		 */
+		function openNativeTopUp(bridge, viewport, onReady, onFailed) {
+			let disposed = false;
+			let failed = false;
+			let observer = null;
+			const bounds = () => {
+				const r = viewport.getBoundingClientRect();
+				return { x: r.x, y: r.y, width: r.width, height: r.height };
+			};
+			const fail = () => {
+				if (disposed || failed) return;
+				failed = true;
+				onFailed();
+			};
+			let pending;
+			try {
+				pending = Promise.resolve(bridge.open("top-up", bounds()));
+			} catch (error) {
+				pending = Promise.reject(error);
+			}
+			pending.then(
+				() => {
+					if (!disposed && !failed) onReady();
+				},
+				() => fail()
+			);
+			const ResizeObserverCtor = window.ResizeObserver;
+			if (typeof bridge.setBounds === "function" && typeof ResizeObserverCtor === "function") {
+				observer = new ResizeObserverCtor(() => {
+					if (disposed || failed) return;
+					let updated;
+					try {
+						updated = Promise.resolve(bridge.setBounds(bounds()));
+					} catch (error) {
+						updated = Promise.reject(error);
+					}
+					updated.catch(() => fail());
+				});
+				observer.observe(viewport);
+			}
+			return {
+				dispose() {
+					if (disposed) return;
+					disposed = true;
+					if (observer) observer.disconnect();
+					try {
+						const closing = bridge.close();
+						if (closing && typeof closing.catch === "function") closing.catch(() => {});
+					} catch {
+						/* 窗口销毁时 IPC 可能已经不可用 */
+					}
+				}
+			};
+		}
+		/** 旧版配置（balance/today/cost/month/tab）迁移到新字段。 */
+		function migrateCfg(stored) {
+			const out = { ...stored };
+			if (out.today !== undefined || out.cost !== undefined || out.month !== undefined) {
+				if (out.dayTokens === undefined) {
+					out.dayTokens = out.today !== undefined ? out.today : true;
+					out.dayCost = out.cost !== undefined ? out.cost : true;
+					out.monthCost = out.month !== undefined ? out.month : false;
+					out.monthTokens = out.month !== undefined ? out.month : false;
+				}
+			}
+			delete out.today;
+			delete out.cost;
+			delete out.month;
+			delete out.tab;
+			if (!Array.isArray(out.order) || out.order.length === 0) out.order = [...ITEM_KEYS];
+			out.lowBalanceThreshold = clampNum(out.lowBalanceThreshold, 0, 100000, CFG_DEFAULTS.lowBalanceThreshold);
+			out.lowBalanceIntervalMin = clampNum(out.lowBalanceIntervalMin, 1, 10080, CFG_DEFAULTS.lowBalanceIntervalMin);
+			// 侧边栏独立显示项：老配置没有这两个字段时按"与头部一致"推导 —— 升级后外观不变
+			if (!Array.isArray(out.sidebarOrder)) out.sidebarOrder = [...out.order];
+			else {
+				out.sidebarOrder = out.sidebarOrder.filter((k) => ITEM_KEYS.includes(k));
+				if (out.sidebarOrder.length === 0) out.sidebarOrder = [...out.order];
+			}
+			if (!Array.isArray(out.sidebarItems)) out.sidebarItems = out.order.filter((k) => out[k]);
+			else out.sidebarItems = out.sidebarItems.filter((k) => ITEM_KEYS.includes(k));
+			return out;
+		}
+		function loadCfg() {
+			try {
+				return { ...CFG_DEFAULTS, ...migrateCfg(JSON.parse(localStorage.getItem(CFG_KEY) || "{}")) };
+			} catch {
+				return { ...CFG_DEFAULTS };
+			}
+		}
+		/** 段标签（头部/侧边栏短标签）。 */
+		function segmentLabel(key, tr) {
+			switch (key) {
+				case "balance": return tr("balance");
+				case "dayTokens": return tr("seg.day");
+				case "dayCost": return tr("seg.dayCost");
+				case "monthTokens": return tr("seg.month");
+				case "monthCost": return tr("seg.monthCost");
+				case "totalTokens": return tr("seg.total");
+				case "totalCost": return tr("seg.totalCost");
+				default: return key;
+			}
+		}
+		/** 段取值。 */
+		function segmentValue(key, data) {
+			if (!data || data.ok !== true) return "…";
+			switch (key) {
+				case "balance": return fmtCny(balanceParts(data.summary).total);
+				case "dayTokens": return fmtTokens(data.today?.total);
+				case "dayCost": return fmtCny(data.today?.cost);
+				case "monthTokens": return fmtTokens(data.monthUsage?.tokens);
+				case "monthCost": return fmtCny(data.monthUsage?.cost);
+				case "totalTokens": return data.alltime ? fmtTokens(data.alltime.tokens) : "—";
+				case "totalCost": return data.alltime ? fmtCny(data.alltime.cost) : "—";
+				default: return "…";
+			}
+		}
+		function saveCfg(cfg) {
+			try {
+				localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+			} catch {
+				/* 忽略存储失败 */
+			}
+		}
+		// 共享响应式配置：三个展示位读同一份状态，改一处全局即时生效。
+		// 持久化双通道：localStorage（会话内）+ 宿主 /bsg/monitor/config（跨启动，端口无关）。
+		let currentCfg = loadCfg();
+		const cfgListeners = new Set();
+		let hostCfgApplied = false;
+		function subscribeCfg(listener) {
+			cfgListeners.add(listener);
+			return () => cfgListeners.delete(listener);
+		}
+		function getCfg() {
+			return currentCfg;
+		}
+		function emitCfg() {
+			for (const listener of cfgListeners) listener();
+		}
+		function updateCfg(key, value) {
+			currentCfg = { ...currentCfg, [key]: value };
+			saveCfg(currentCfg);
+			emitCfg();
+			fetch("/bsg/monitor/config", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(currentCfg)
+			}).catch(() => {});
+		}
+		function applyHostCfg(cfg) {
+			if (hostCfgApplied || !cfg || typeof cfg !== "object") return;
+			hostCfgApplied = true;
+			currentCfg = { ...CFG_DEFAULTS, ...migrateCfg(cfg) };
+			saveCfg(currentCfg);
+			emitCfg();
+		}
+		function useCfg() {
+			return react.useSyncExternalStore(subscribeCfg, getCfg);
+		}
+		/**
+		 * 信息段的类名 + 一次性注入的小样式表。
+		 *
+		 * 内联样式写不了伪类：长按会让按钮成为焦点元素，鼠标操作结束后 Chromium 仍会画焦点环
+		 * （看起来就是"拖完残留一圈白框，再点一下才消失"）。这里默认不画环，只在键盘聚焦
+		 * （`:focus-visible`）时画一个明确的环，别把键盘可访问性一起丢掉。
+		 */
+		const SEG_CLASS = "dsm-usage-seg";
+		let segStyleInjected = false;
+		function ensureSegStyle() {
+			if (segStyleInjected) return;
+			segStyleInjected = true;
+			try {
+				const el = document.createElement("style");
+				el.setAttribute("data-dsm-usage", "seg");
+				el.textContent =
+					"." + SEG_CLASS + "{outline:none}" +
+					"." + SEG_CLASS + ":focus-visible{outline:2px solid var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor));outline-offset:1px}";
+				document.head.appendChild(el);
+			} catch {
+				/* 注入失败就退回浏览器默认行为 */
+			}
+		}
+		//#endregion
+
+		//#region 样式（主题字体令牌，避免粗糙渲染）
+		const F = {
+			value: "var(--dsw-font-xs-strong-13, 600 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif)",
+			text: "var(--dsw-font-xs-13, 13px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif)",
+			small: "var(--dsw-font-xxs-12, 12px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif)",
+			tiny: "var(--dsw-font-xxxs-11, 11px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif)"
+		};
+		const S = {
+			row: {
+				display: "inline-flex",
+				alignItems: "center",
+				gap: "4px"
+			},
+			seg: {
+				boxSizing: "border-box",
+				display: "inline-flex",
+				alignItems: "center",
+				gap: "5px",
+				minHeight: "26px",
+				padding: "2px 8px",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "7px",
+				background: "var(--dsw-alias-bg-layer-2, var(--dsw-alias-fill-l2, transparent))",
+				color: "var(--dsw-alias-label-primary, inherit)",
+				cursor: "pointer",
+				userSelect: "none",
+				font: F.value,
+				fontVariantNumeric: "tabular-nums",
+				whiteSpace: "nowrap",
+				transition: "background .12s"
+			},
+			segHover: {
+				background: "var(--dsw-alias-interactive-bg-hover, transparent)"
+			},
+			segLabel: {
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)"
+			},
+			dot: {
+				width: "6px",
+				height: "6px",
+				borderRadius: "50%",
+				flex: "none"
+			},
+			iconBtn: {
+				boxSizing: "border-box",
+				display: "inline-flex",
+				alignItems: "center",
+				justifyContent: "center",
+				width: "26px",
+				height: "26px",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "7px",
+				background: "transparent",
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				cursor: "pointer",
+				fontSize: "13px",
+				lineHeight: "1"
+			},
+			topUpBtn: {
+				boxSizing: "border-box",
+				display: "inline-flex",
+				alignItems: "center",
+				minHeight: "26px",
+				padding: "2px 10px",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "7px",
+				background: "transparent",
+				color: "var(--dsw-alias-label-secondary, inherit)",
+				cursor: "pointer",
+				font: F.small,
+				whiteSpace: "nowrap",
+				transition: "background .12s"
+			},
+			popover: {
+				zIndex: 100,
+				position: "absolute",
+				top: "calc(100% + 6px)",
+				right: "0",
+				width: "340px",
+				maxWidth: "min(400px, calc(100vw - 32px))",
+				// 面板内容会随功能增加而变长；不封顶的话底部「平台 Token」区会掉出窗口、点不到。
+				maxHeight: "min(78vh, 760px)",
+				overflowY: "auto",
+				overscrollBehavior: "contain",
+				boxSizing: "border-box",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				background: "var(--dsw-specific-menu, var(--dsw-alias-bg-layer-2, transparent))",
+				borderRadius: "12px",
+				boxShadow: "0 8px 24px rgba(0,0,0,.35)",
+				padding: "12px",
+				font: F.text,
+				color: "var(--dsw-alias-label-primary, inherit)"
+			},
+			rowLine: {
+				display: "flex",
+				justifyContent: "space-between",
+				alignItems: "center",
+				gap: "12px",
+				padding: "3px 0"
+			},
+			label: {
+				font: F.small,
+				color: "var(--dsw-alias-label-secondary, inherit)"
+			},
+			value: {
+				font: F.value,
+				fontVariantNumeric: "tabular-nums",
+				whiteSpace: "nowrap"
+			},
+			section: {
+				font: F.tiny,
+				letterSpacing: ".06em",
+				textTransform: "uppercase",
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				margin: "10px 0 4px"
+			},
+			error: {
+				boxSizing: "border-box",
+				background: "color-mix(in srgb, var(--dsw-alias-state-error-primary, var(--dsw-alias-danger, currentColor)) 12%, transparent)",
+				border: "1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, var(--dsw-alias-danger, currentColor)) 40%, transparent)",
+				borderRadius: "8px",
+				padding: "8px 10px",
+				marginBottom: "8px",
+				font: F.small,
+				color: "var(--dsw-alias-state-error-primary, var(--dsw-alias-danger, currentColor))"
+			},
+			footer: {
+				display: "flex",
+				justifyContent: "space-between",
+				alignItems: "center",
+				marginTop: "10px",
+				paddingTop: "8px",
+				borderTop: "1px solid var(--dsw-alias-border-l2, transparent)",
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)"
+			},
+			refreshBtn: {
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "6px",
+				background: "transparent",
+				color: "var(--dsw-alias-label-secondary, inherit)",
+				cursor: "pointer",
+				font: F.tiny,
+				padding: "3px 8px"
+			},
+			cell: {
+				display: "flex",
+				flexDirection: "column",
+				gap: "1px"
+			},
+			cellValue: {
+				font: F.value,
+				fontVariantNumeric: "tabular-nums"
+			},
+			cellLabel: {
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)"
+			},
+			toggleRow: {
+				display: "flex",
+				justifyContent: "space-between",
+				alignItems: "center",
+				gap: "12px",
+				padding: "7px 0"
+			},
+			segDrag: {
+				opacity: 0.5,
+				cursor: "grabbing",
+				borderStyle: "dashed",
+				borderColor: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))",
+				boxShadow: "inset 2px 0 0 0 var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))"
+			},
+			toggleText: {
+				minWidth: "0",
+				flex: "1"
+			},
+			toggleLabel: {
+				font: F.text
+			},
+			toggleDesc: {
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				marginTop: "1px"
+			},
+			switch: {
+				flex: "none",
+				position: "relative",
+				width: "34px",
+				height: "20px",
+				border: "0",
+				borderRadius: "10px",
+				background: "var(--dsw-alias-bg-layer-3, var(--dsw-alias-fill-l3, transparent))",
+				cursor: "pointer",
+				padding: "0",
+				transition: "background .15s"
+			},
+			switchOn: {
+				background: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))"
+			},
+			knob: {
+				position: "absolute",
+				top: "2px",
+				left: "2px",
+				width: "16px",
+				height: "16px",
+				borderRadius: "50%",
+				background: "var(--dsw-static-neutral-00, var(--dsw-static-neutral-0, currentColor))",
+				boxShadow: "0 1px 3px rgba(0,0,0,.35)",
+				transition: "left .15s"
+			},
+			knobOn: {
+				left: "16px"
+			},
+			configTitle: {
+				font: F.value,
+				margin: "0 0 2px"
+			},
+			configDesc: {
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				margin: "0 0 6px"
+			},
+			// ── 竖排容器 ──
+			stack: {
+				display: "flex",
+				flexDirection: "column",
+				gap: "2px"
+			},
+			stackRow: {
+				display: "flex",
+				justifyContent: "space-between",
+				alignItems: "baseline",
+				gap: "8px",
+				userSelect: "none",
+				borderRadius: "6px"
+			},
+			stackDrag: {
+				opacity: 0.5,
+				borderStyle: "dashed",
+				borderWidth: "1px",
+				borderColor: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))",
+				cursor: "grabbing"
+			},
+			stackLabel: {
+				font: F.tiny,
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				whiteSpace: "nowrap"
+			},
+			stackValue: {
+				font: F.small,
+				fontVariantNumeric: "tabular-nums",
+				whiteSpace: "nowrap"
+			},
+			panelCard: {
+				boxSizing: "border-box",
+				width: "100%",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "12px",
+				background: "var(--dsw-alias-bg-layer-2, var(--dsw-alias-fill-l2, transparent))",
+				padding: "12px 14px"
+			},
+			sideRow: {
+				display: "flex",
+				alignItems: "center",
+				gap: "6px",
+				padding: "4px 0"
+			},
+			sideRowLabel: {
+				flex: "1",
+				minWidth: "0",
+				font: F.small,
+				color: "var(--dsw-alias-label-primary, inherit)",
+				overflow: "hidden",
+				textOverflow: "ellipsis",
+				whiteSpace: "nowrap"
+			},
+			numField: {
+				display: "flex",
+				alignItems: "center",
+				gap: "6px",
+				font: F.small,
+				color: "var(--dsw-alias-label-secondary, inherit)"
+			},
+			numInput: {
+				boxSizing: "border-box",
+				width: "74px",
+				padding: "3px 6px",
+				border: "1px solid var(--dsw-alias-border-l2, transparent)",
+				borderRadius: "6px",
+				background: "var(--dsw-alias-bg-layer-2, var(--dsw-alias-fill-l2, transparent))",
+				color: "var(--dsw-alias-label-primary, inherit)",
+				font: F.text
+			},
+			topUpOverlay: {
+				position: "fixed",
+				inset: "0",
+				zIndex: 2147483200,
+				display: "flex",
+				flexDirection: "column",
+				boxSizing: "border-box",
+				background: "var(--dsw-alias-bg-base, Canvas)",
+				color: "var(--dsw-alias-label-primary, inherit)"
+			},
+			topUpHeader: {
+				boxSizing: "border-box",
+				height: "48px",
+				flex: "none",
+				padding: "6px 16px",
+				borderBottom: "0.5px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2, transparent))",
+				display: "flex",
+				alignItems: "center"
+			},
+			topUpBack: {
+				display: "inline-flex",
+				alignItems: "center",
+				gap: "8px",
+				boxSizing: "border-box",
+				height: "28px",
+				padding: "0 6px",
+				border: "none",
+				borderRadius: "6px",
+				background: "transparent",
+				color: "var(--dsw-alias-label-secondary, inherit)",
+				font: F.text,
+				whiteSpace: "nowrap",
+				cursor: "pointer"
+			},
+			topUpViewport: {
+				position: "relative",
+				flex: "1",
+				minHeight: "0",
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				color: "var(--dsw-alias-label-tertiary, inherit)",
+				font: F.small
+			}
+		};
+		//#endregion
+
+		//#region 共享数据 store（单例轮询）
+		// 会话头部与侧边栏是两个组件，若各自 fetch + 各自 60s 定时器，同一份数据
+		// 会被拉两次（多开标签页再翻倍）。这里收敛成一个 store：模块级状态 +
+		// 订阅通知 + 单飞请求 + 引用计数定时器 + 隐藏页暂停。
+		const USAGE_POLL_MS = 60000;
+		// 单次请求上限：fetch 本身没有超时，宿主若"接了连接却不回"，这个 promise 会一直
+		// 挂着 ⇒ usageInflight 永不清空 ⇒ 之后每次轮询都拿到同一个 pending promise，
+		// 刷新就永久停住了。必须自己掐断。
+		const USAGE_FETCH_TIMEOUT_MS = 20000;
+		let usageData = null;
+		let usageInflight = null;
+		let usageTimer = null;
+		let usageRefs = 0;
+		const usageListeners = new Set();
+
+		function emitUsage() {
+			for (const listener of usageListeners) {
+				try {
+					listener();
+				} catch {
+					/* 单个订阅者出错不该影响其它订阅者，也不该把 loadUsage 变成未处理拒绝 */
+				}
+			}
+		}
+		function subscribeUsage(listener) {
+			usageListeners.add(listener);
+			return () => usageListeners.delete(listener);
+		}
+		function getUsage() {
+			return usageData;
+		}
+
+		/** 拉一次数据；并发调用共享同一个请求（force=true 跳过宿主缓存）。 */
+		function loadUsage(force) {
+			if (usageInflight) return usageInflight;
+			usageInflight = (async () => {
+				let next;
+				const ctl = typeof AbortController === "function" ? new AbortController() : null;
+				const timer = ctl ? setTimeout(() => ctl.abort(), USAGE_FETCH_TIMEOUT_MS) : null;
+				try {
+					const res = await fetch(force ? "/bsg/monitor/usage?force=1" : "/bsg/monitor/usage", {
+						cache: "no-store",
+						...(ctl ? { signal: ctl.signal } : {})
+					});
+					next = await res.json();
+				} catch (e) {
+					next = {
+						ok: false,
+						error: "FETCH_FAILED",
+						message: String((e && e.message) || e)
+					};
+				} finally {
+					if (timer !== null) clearTimeout(timer);
+				}
+				usageData = next;
+				usageInflight = null;
+				emitUsage();
+				return next;
+			})();
+			return usageInflight;
+		}
+
+		function onUsageVisibility() {
+			// 回到前台立刻补一次，后台标签页不产生请求。
+			if (document.visibilityState === "visible") loadUsage(false);
+		}
+		function startUsagePolling() {
+			if (usageTimer !== null) return;
+			usageTimer = setInterval(() => {
+				if (document.visibilityState !== "hidden") loadUsage(false);
+			}, USAGE_POLL_MS);
+			document.addEventListener("visibilitychange", onUsageVisibility);
+		}
+		function stopUsagePolling() {
+			if (usageTimer === null) return;
+			clearInterval(usageTimer);
+			usageTimer = null;
+			document.removeEventListener("visibilitychange", onUsageVisibility);
+		}
+
+		function useDsmUsage() {
+			const data = react.useSyncExternalStore(subscribeUsage, getUsage, () => null);
+			react.useEffect(() => {
+				usageRefs += 1;
+				startUsagePolling();
+				loadUsage(false);
+				return () => {
+					usageRefs -= 1;
+					if (usageRefs <= 0) stopUsagePolling();
+				};
+			}, []);
+			return { data, reload: () => loadUsage(true) };
+		}
+		//#endregion
+
+		//#region 基础组件
+		function Row(props) {
+			return react.createElement(
+				"div",
+				{ style: S.rowLine },
+				react.createElement("span", { style: S.label }, props.label),
+				react.createElement("span", { style: S.value }, props.children ?? props.value)
+			);
+		}
+		function Cell(props) {
+			return react.createElement(
+				"div",
+				{ style: S.cell },
+				react.createElement("span", { style: S.cellLabel, children: props.label }),
+				react.createElement("span", { style: S.cellValue, children: props.value })
+			);
+		}
+		/** 侧边栏显示项的一行：名称 + 显示开关（顺序在侧边栏里长按拖动调整）。 */
+		function SideRow(props) {
+			return react.createElement(
+				"div",
+				{ style: S.sideRow },
+				react.createElement("span", { style: S.sideRowLabel, children: props.label }),
+				react.createElement(
+					"button",
+					{
+						type: "button",
+						role: "switch",
+						"aria-checked": props.checked,
+						style: { ...S.switch, ...(props.checked ? S.switchOn : {}) },
+						onClick: () => props.onToggle(!props.checked)
+					},
+					react.createElement("span", { style: { ...S.knob, ...(props.checked ? S.knobOn : {}) } })
+				)
+			);
+		}
+		/** 数字输入行（面板里的「阈值 / 间隔」）。输入框允许中途为空，失焦回填当前值。 */
+		function NumField(props) {
+			const [text, setText] = react.useState(String(props.value));
+			react.useEffect(() => {
+				setText(String(props.value));
+			}, [props.value]);
+			return react.createElement(
+				"label",
+				{ style: S.numField },
+				react.createElement("span", { children: props.label }),
+				react.createElement("input", {
+					type: "number",
+					value: text,
+					min: props.min,
+					max: props.max,
+					step: props.step,
+					style: S.numInput,
+					onChange: (e) => {
+						setText(e.target.value);
+						const n = Number(e.target.value);
+						if (e.target.value !== "" && Number.isFinite(n)) {
+							props.onChange(Math.min(props.max, Math.max(props.min, n)));
+						}
+					},
+					onBlur: () => setText(String(props.value))
+				})
+			);
+		}
+		function Toggle(props) {
+			return react.createElement(
+				"div",
+				{ style: S.toggleRow },
+				react.createElement(
+					"div",
+					{ style: S.toggleText },
+					react.createElement("div", { style: S.toggleLabel, children: props.label }),
+					props.desc && react.createElement("div", { style: S.toggleDesc, children: props.desc })
+				),
+				react.createElement(
+					"button",
+					{
+						type: "button",
+						role: "switch",
+						"aria-checked": props.checked,
+						style: { ...S.switch, ...(props.checked ? S.switchOn : {}) },
+						onClick: (e) => {
+							e.stopPropagation();
+							props.onChange(!props.checked);
+						}
+					},
+					react.createElement("span", { style: { ...S.knob, ...(props.checked ? S.knobOn : {}) } })
+				)
+			);
+		}
+		function Segment(props) {
+			const [hover, setHover] = react.useState(false);
+			return react.createElement(
+				"button",
+				{
+					type: "button",
+					className: SEG_CLASS,
+					ref: props.segRef,
+					style: { ...S.seg, ...(hover ? S.segHover : {}), ...(props.dragging ? S.segDrag : {}) },
+					onMouseEnter: () => setHover(true),
+					onMouseLeave: () => setHover(false),
+					onPointerDown: props.onPointerDown,
+					onClick: props.onClick,
+					title: props.tooltip
+				},
+				props.dot &&
+					react.createElement("span", {
+						style: { ...S.dot, background: props.dot }
+					}),
+				props.label !== null &&
+					react.createElement("span", { style: S.segLabel, children: props.label }),
+				react.createElement("span", { children: props.value }),
+				props.bonusText &&
+					react.createElement("span", { style: { color: BONUS_COLOR, marginLeft: "2px" }, children: props.bonusText })
+			);
+		}
+		/**
+		 * 拖动排序：把"可见块"的目标位次翻译成完整 order（含被隐藏项）的新顺序。
+		 *
+		 * 面板开关会隐藏一些块，而 order 数组把显示与隐藏的一起装着，所以不能直接在可见
+		 * 序列里 splice —— 那会把隐藏项挤去别的相对位置。做法：先摘掉被拖项，再在完整
+		 * 数组里"插到锚点（目标位次上那个可见项）之前"；位次超出可见范围就落到末尾。
+		 *
+		 * @param {string[]} order 完整顺序
+		 * @param {(key: string) => boolean} isVisible 该键当前是否显示
+		 * @param {string} key 被拖动的键
+		 * @param {number} target 目标位次（"不含被拖项"的可见序列下标，0..n）
+		 */
+		function moveInOrder(order, isVisible, key, target) {
+			const base = (Array.isArray(order) ? order : []).filter((k) => typeof k === "string");
+			if (!base.includes(key)) return base;
+			const rest = base.filter((k) => isVisible(k) && k !== key);
+			const at = Math.max(0, Math.min(Math.floor(Number(target) || 0), rest.length));
+			const next = base.filter((k) => k !== key);
+			const anchor = rest[at];
+			if (anchor === undefined) next.push(key);
+			else next.splice(next.indexOf(anchor), 0, key);
+			return next;
+		}
+
+		/**
+		 * 长按拖动排序（会话头部横排与侧边栏竖排共用同一套手势）。
+		 *
+		 * 为什么不用 HTML5 原生拖拽：原生一按就进入拖动，会和"点击打开详情"冲突；这里要求按住
+		 * 250 ms 才进入拖动态。拖动中顺序即时重排（所见即所得），松手落盘，Esc 取消。
+		 *
+		 * @param {object} opt
+		 *  - order: () => string[]        完整顺序（含未显示项）
+		 *  - isVisible: (key) => boolean  该项当前是否显示
+		 *  - onCommit: (next: string[]) => void 落盘
+		 *  - axis: "x" | "y"              主轴（头部横排 x，侧边栏竖排 y）
+		 *  - onDragStart?: () => void
+		 */
+		function useDragReorder(opt) {
+			const [press, setPress] = react.useState(null);
+			const [drag, setDrag] = react.useState(null);
+			const timer = react.useRef(null);
+			const start = react.useRef(null);
+			const moved = react.useRef(false);
+			const nodes = react.useRef(new Map());
+			const optRef = react.useRef(opt);
+			optRef.current = opt;
+
+			const visibleNow = () => {
+				const o = optRef.current;
+				return o.order().filter((k) => o.isVisible(k));
+			};
+			const cancelPress = () => {
+				if (timer.current !== null) {
+					clearTimeout(timer.current);
+					timer.current = null;
+				}
+				start.current = null;
+				setPress(null);
+			};
+			const endDrag = () => {
+				const d = drag;
+				cancelPress();
+				setDrag(null);
+				// 长按会把元素变成焦点元素，松手后浏览器会继续画焦点环（看起来像残留白框）——主动收掉
+				const active = document.activeElement;
+				if (active && active.classList && active.classList.contains(SEG_CLASS)) active.blur();
+				if (!d) return;
+				const o = optRef.current;
+				const cur = visibleNow().indexOf(d.key);
+				if (cur < 0 || cur === d.target) return;
+				o.onCommit(moveInOrder(o.order(), o.isVisible, d.key, d.target));
+			};
+			const onPointerDown = (key) => (e) => {
+				if (drag || e.button !== 0) return;
+				moved.current = false;
+				start.current = { x: e.clientX, y: e.clientY };
+				setPress({ key });
+				timer.current = setTimeout(() => {
+					timer.current = null;
+					moved.current = true;
+					const o = optRef.current;
+					if (o.onDragStart) o.onDragStart();
+					setDrag({ key, target: visibleNow().indexOf(key) });
+				}, LONG_PRESS_MS);
+			};
+			const onMove = (e) => {
+				const st = start.current;
+				if (timer.current !== null && st) {
+					const far =
+						Math.abs(e.clientX - st.x) > MOVE_TOLERANCE_PX || Math.abs(e.clientY - st.y) > MOVE_TOLERANCE_PX;
+					if (far) cancelPress(); // 没到长按时长就移开：当普通点击处理
+					return;
+				}
+				if (!drag) return;
+				if (e.buttons === 0) {
+					endDrag(); // 在窗口外松手收不到 pointerup，这里兜底，别让拖动态卡住
+					return;
+				}
+				const horizontal = optRef.current.axis !== "y";
+				let target = 0;
+				for (const k of visibleNow()) {
+					if (k === drag.key) continue;
+					const el = nodes.current.get(k);
+					if (!el) continue;
+					const r = el.getBoundingClientRect();
+					const mid = horizontal ? r.left + r.width / 2 : r.top + r.height / 2;
+					const pos = horizontal ? e.clientX : e.clientY;
+					if (pos > mid) target += 1;
+				}
+				setDrag((d) => (d && d.target !== target ? { ...d, target } : d));
+			};
+
+			// 拖动期间监听挂在 window 上：元素会随顺序重排（DOM 节点移动），挂在元素自己身上会丢事件。
+			react.useEffect(() => {
+				if (!press && !drag) return;
+				const up = () => endDrag();
+				const onKey = (e) => {
+					if (e.key !== "Escape") return;
+					cancelPress();
+					setDrag(null);
+				};
+				window.addEventListener("pointermove", onMove, true);
+				window.addEventListener("pointerup", up, true);
+				window.addEventListener("pointercancel", up, true);
+				window.addEventListener("keydown", onKey);
+				return () => {
+					window.removeEventListener("pointermove", onMove, true);
+					window.removeEventListener("pointerup", up, true);
+					window.removeEventListener("pointercancel", up, true);
+					window.removeEventListener("keydown", onKey);
+				};
+			}, [press, drag]);
+
+			return {
+				drag,
+				onPointerDown,
+				refFor: (key) => (el) => {
+					if (el) nodes.current.set(key, el);
+					else nodes.current.delete(key);
+				},
+				/** 拖动中的预览顺序（= 松手后的顺序）；未拖动时为 null。 */
+				previewOrder: drag ? moveInOrder(opt.order(), opt.isVisible, drag.key, drag.target) : null,
+				/** 长按拖动后紧跟的那次 click 要吞掉（不该顺带打开详情）。 */
+				swallowClick: () => {
+					if (!moved.current) return false;
+					moved.current = false;
+					return true;
+				}
+			};
+		}
+
+		/**
+		 * 侧边栏显示项：老配置没有这个字段时按"与头部一致"推导，
+		 * 避免升级后侧边栏突然一片空白。
+		 */
+		function sidebarItemsOf(cfg) {
+			if (Array.isArray(cfg.sidebarItems)) return cfg.sidebarItems;
+			return (cfg.order || ITEM_KEYS).filter((k) => !!cfg[k]);
+		}
+		/** 侧边栏自己的顺序（缺省则跟随头部顺序）。 */
+		function sidebarOrderOf(cfg) {
+			const o = cfg.sidebarOrder;
+			return Array.isArray(o) && o.length > 0 ? o : cfg.order || ITEM_KEYS;
+		}
+
+		/** 根据配置（order + 开关）与数据组装信息段列表。 */
+		function buildSegments(tr, cfg, data, order) {
+			const ok = data && data.ok === true;
+			let stateColor = "#888"; // 还没有数据
+			if (data) stateColor = ok ? "var(--dsw-alias-state-success-primary, var(--dsw-alias-success, currentColor))" : "var(--dsw-alias-state-error-primary, var(--dsw-alias-danger, currentColor))";
+			const out = [];
+			for (const key of order || cfg.order || []) {
+				if (!cfg[key]) continue;
+				out.push({
+					key,
+					label: segmentLabel(key, tr),
+					value: segmentValue(key, data),
+					bonusText: key === "balance" ? bonusTextOf(data && data.summary, tr) : "",
+					dot: key === "balance" ? stateColor : undefined,
+					tooltip: key === "balance" ? tr("balance.tooltip") : undefined
+				});
+			}
+			return out;
+		}
+		//#endregion
+
+		/**
+		 * 余额不足提醒：复用 DSH 原生 Modal / Button，呈递与宿主「当前无可用余额」弹窗一致的样式。
+		 * Modal 自己会 portal 到 body 并处理遮罩、Esc、焦点；这里只提供文案与三个动作。
+		 */
+		function buildLowBalanceAlert({ tr, balance, threshold, onTopUp, onMuteToday, onClose }) {
+			const description = `${tr("alert.balance")} ${fmtCny(balance)}　·　${tr("alert.threshold")} ${fmtCny(threshold)}`;
+			const footer = react.createElement(
+				react.Fragment,
+				null,
+				react.createElement(DshButton, { variant: "outline", onClick: onMuteToday }, tr("alert.muteToday")),
+				react.createElement(DshButton, { variant: "outline", onClick: onClose }, tr("alert.close")),
+				react.createElement(DshButton, { variant: "primary", onClick: onTopUp }, tr("alert.topup"))
+			);
+			return react.createElement(DshModal, {
+				open: true,
+				onClose,
+				title: tr("alert.title"),
+				closeLabel: tr("alert.closeLabel"),
+				description,
+				footer
+			});
+		}
+
+		/**
+		 * DSH Desktop 的应用内充值页外壳：顶部返回栏留在 DOM 里，下方视口交给原生 WebContentsView。
+		 * 原生桥缺失或打开失败时通知父组件回退到浏览器入口。
+		 */
+		function NativeTopUpFrame(props) {
+			const { tr, onBack, onFailed } = props;
+			const viewportRef = react.useRef(null);
+			const [ready, setReady] = react.useState(false);
+			react.useEffect(() => {
+				const bridge = nativeTopUpBridge(window);
+				const viewport = viewportRef.current;
+				if (!bridge || !viewport) {
+					onFailed();
+					return undefined;
+				}
+				const session = openNativeTopUp(bridge, viewport, () => setReady(true), onFailed);
+				return () => session.dispose();
+			}, []);
+			const body = typeof document !== "undefined" ? document.body : null;
+			const onTitlebarStrip =
+				typeof document !== "undefined" && document.documentElement && document.documentElement.hasAttribute
+					? document.documentElement.hasAttribute("data-windows-titlebar") ||
+						!!(body && body.hasAttribute && body.hasAttribute("data-windows-titlebar"))
+					: false;
+			const overlayStyle = onTitlebarStrip
+				? { ...S.topUpOverlay, paddingTop: "var(--dsh-windows-titlebar-height, 0px)" }
+				: S.topUpOverlay;
+			return react.createElement(
+				"div",
+				{ role: "dialog", "aria-modal": "true", "aria-label": tr("topup.back"), style: overlayStyle },
+				react.createElement(
+					"div",
+					{ style: S.topUpHeader },
+					react.createElement(
+						"button",
+						{ type: "button", style: S.topUpBack, autoFocus: true, onClick: onBack },
+						react.createElement("span", { "aria-hidden": "true", children: "←" }),
+						tr("topup.back")
+					)
+				),
+				react.createElement(
+					"div",
+					{ ref: viewportRef, style: S.topUpViewport },
+					!ready && react.createElement("span", { role: "status" }, tr("topup.loading"))
+				)
+			);
+		}
+
+		//#region 1) 会话头部（横向信息段 + 齿轮配置）
+		function DsmUsageAction(props) {
+			const { data, reload } = useDsmUsage();
+			const [open, setOpen] = react.useState(null); // null | "detail" | "config"
+			const cfg = useCfg();
+			const tr = (key) => trKey(cfg.lang, key);
+			const rootRef = react.useRef(null);
+			const popoverRef = react.useRef(null);
+			const gearRef = react.useRef(null);
+			// 面板打开时定格一次位置（下次打开再重新计算），避免关闭信息段时 ⚙ 移动导致面板跟着跳
+			const [anchorPos, setAnchorPos] = react.useState(null);
+			// 拖动排序：长按才进入拖动态，普通点击仍然是打开详情面板。
+			const headerDnd = useDragReorder({
+				order: () => cfg.order || ITEM_KEYS,
+				isVisible: (k) => !!cfg[k],
+				onCommit: (next) => updateCfg("order", next),
+				axis: "x",
+				onDragStart: () => setOpen(null) // 拖动时收起弹出面板，免得挡住
+			});
+			// 余额不足提醒（弹窗开关状态）
+			const [alertOpen, setAlertOpen] = react.useState(false);
+			const [alertState, setAlertState] = react.useState(() => loadAlertState());
+			// 应用内原生充值页（仅在 DSH Desktop 的原生桥可用时挂载）
+			const [topUpOpen, setTopUpOpen] = react.useState(false);
+			// Token 设置
+			const [tokenInput, setTokenInput] = react.useState("");
+			const [tokenMsg, setTokenMsg] = react.useState(null); // null | "saved" | "copied"
+			const [savingToken, setSavingToken] = react.useState(false);
+
+			// 宿主在一轮对话结束时推一条 refresh：立刻刷新一次用量（老宿主没有该路由时自动退回轮询）
+			react.useEffect(() => {
+				let source = null;
+				try {
+					source = new EventSource("/bsg/monitor/events");
+					source.onmessage = (event) => {
+						if (event.data === "refresh") reload();
+					};
+					source.onerror = () => {
+						try {
+							source.close();
+						} catch {
+							/* 忽略 */
+						}
+					};
+				} catch {
+					/* 不支持 EventSource 就用原有轮询 */
+				}
+				return () => {
+					if (source) source.close();
+				};
+			}, []);
+			// 凭据来源：account=DSH 账号登录 / manual=手填 token / none=未登录；null=还没查到
+			const [authSource, setAuthSource] = react.useState(null);
+			const loadAuthSource = async () => {
+				try {
+					const res = await fetch("/bsg/monitor/token");
+					const body = await res.json().catch(() => null);
+					if (body && body.ok === true) setAuthSource(body.source ?? (body.hasToken ? "manual" : "none"));
+				} catch {
+					/* 查询失败就不改状态 */
+				}
+			};
+			react.useEffect(() => {
+				loadAuthSource();
+			}, []);
+
+			const saveToken = async () => {
+				const token = sanitizeToken(tokenInput);
+				if (!token || savingToken) return;
+				setSavingToken(true);
+				try {
+					const res = await fetch("/bsg/monitor/token", {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ token })
+					});
+					const body = await res.json().catch(() => null);
+					if (body && body.ok === true) {
+						setTokenInput("");
+						setTokenMsg("saved");
+						loadAuthSource();
+						reload();
+					} else {
+						setTokenMsg("invalid");
+					}
+				} catch {
+					setTokenMsg("invalid");
+				} finally {
+					setSavingToken(false);
+					setTimeout(() => setTokenMsg((m) => (m === "saved" || m === "copied" ? null : m)), 5000);
+				}
+			};
+
+			const TOKEN_SNIPPET =
+				"(() => {" +
+				"var t=null;" +
+				"['userToken','user_token','token','access_token'].forEach(function(k){" +
+				"  if(t) return; var raw=localStorage.getItem(k); if(!raw) return;" +
+				"  try { var o=JSON.parse(raw); t=(typeof o==='string'?o:(o.value||o.token||o.access_token||null)); } catch(e) { t=raw; }" +
+				"  if(!t || String(t).trim().length<20) t=null;" +
+				"});" +
+				"if(t && String(t).trim().length>=20){ copy(String(t).trim()); alert('OK 已复制 Token'); return; }" +
+				"if(window.__dsmCap){ alert('已在监听：请按 F5 刷新页面'); return; }" +
+				"window.__dsmCap=true;" +
+				"var orig=window.fetch.bind(window);" +
+				"window.fetch=function(input,init){" +
+				"  try { var h=new Headers((init&&init.headers)||(input&&input.headers)||{});" +
+				"    var m=/Bearer\\s+(\\S+)/i.exec(h.get('authorization')||'');" +
+				"    if(m && m[1] && String(m[1]).trim().length>=20){ copy(String(m[1]).trim()); alert('OK 已从接口请求抓到 Token 并复制'); window.fetch=orig; }" +
+				"  } catch(e){}" +
+				"  return orig(input,init);" +
+				"};" +
+				"alert('localStorage 未找到 Token。已监听接口请求：请按 F5 刷新页面');" +
+				"})();";
+
+			// 书签版：拖到浏览器书签栏，登录平台页后点一下即自动复制 Token（无需 F12）
+			const BOOKMARKLET_JS =
+				"(()=>{var ks=['userToken','user_token','token','access_token'],t=null,i;" +
+				"for(i=0;i<ks.length;i++){var raw=localStorage.getItem(ks[i]);if(!raw)continue;" +
+				"try{var o=JSON.parse(raw);t=(typeof o==='string'?o:(o.value||o.token||o.access_token||null));}catch(e){t=raw;}" +
+				"if(t&&String(t).trim().length>=20)break;t=null;}" +
+				"if(!t){alert('未找到 Token：请确认已登录 platform.deepseek.com');return;}" +
+				"var v=String(t).trim();" +
+				"var done=function(){alert('OK 已复制 Token，回面板粘贴保存');};" +
+				"var fallback=function(){try{var ta=document.createElement('textarea');ta.value=v;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);done();}catch(e){alert('复制失败，请手动复制：'+v);}};" +
+				"if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(v).then(done,fallback);}else{fallback();}" +
+				"})()";
+			const BOOKMARKLET = "javascript:" + encodeURIComponent(BOOKMARKLET_JS);
+
+			const sanitizeToken = (s) =>
+				String(s ?? "")
+					.replace(/^['"`\s]+|['"`\s]+$/g, "")
+					.trim();
+
+			const copyTokenSnippet = async () => {
+				try {
+					await navigator.clipboard.writeText(TOKEN_SNIPPET);
+					setTokenMsg("copied");
+					setTimeout(() => setTokenMsg((m) => (m === "copied" ? null : m)), 5000);
+				} catch {
+					/* 剪贴板不可用则忽略 */
+				}
+			};
+
+			const copyBookmarklet = async () => {
+				try {
+					await navigator.clipboard.writeText(BOOKMARKLET);
+					setTokenMsg("copied");
+					setTimeout(() => setTokenMsg((m) => (m === "copied" ? null : m)), 5000);
+				} catch {
+					/* 忽略 */
+				}
+			};
+
+			const readClipboardToken = async () => {
+				try {
+					const text = await navigator.clipboard.readText();
+					if (text && text.trim()) {
+						setTokenInput(sanitizeToken(text));
+						setTokenMsg(null);
+					}
+				} catch {
+					setTokenMsg("clipboardFail");
+					setTimeout(() => setTokenMsg((m) => (m === "clipboardFail" ? null : m)), 4000);
+				}
+			};
+
+			/** 手填 token 输入行（未登录时直接可见，也放进「高级」里）。 */
+			const tokenInputRow = () =>
+				react.createElement(
+					"div",
+					{ style: { display: "flex", gap: "6px", marginTop: "6px" } },
+					react.createElement("input", {
+						type: "text",
+						value: tokenInput,
+						placeholder: tr("token.input"),
+						spellCheck: false,
+						onChange: (e) => setTokenInput(sanitizeToken(e.target.value)),
+						style: {
+							flex: "1",
+							minWidth: "0",
+							boxSizing: "border-box",
+							border: "1px solid var(--dsw-alias-border-l2, transparent)",
+							borderRadius: "6px",
+							background: "var(--dsw-alias-bg-layer-2, var(--dsw-alias-fill-l2, transparent))",
+							color: "var(--dsw-alias-label-primary, inherit)",
+							font: F.small,
+							padding: "6px 8px",
+							outline: "none"
+						}
+					}),
+					react.createElement(
+						"button",
+						{
+							style: S.refreshBtn,
+							onClick: (e) => {
+								e.stopPropagation();
+								readClipboardToken();
+							}
+						},
+						tr("token.readClipboard")
+					),
+					react.createElement(
+						"button",
+						{
+							style: S.refreshBtn,
+							disabled: savingToken,
+							onClick: (e) => {
+								e.stopPropagation();
+								saveToken();
+							}
+						},
+						tr("token.save")
+					)
+				);
+
+			const togglePanel = (which) => {
+				if (open === which) {
+					setOpen(null);
+					return;
+				}
+				const el = gearRef.current || rootRef.current;
+				if (el) {
+					const r = el.getBoundingClientRect();
+					setAnchorPos({
+						top: r.bottom + 6,
+						left: Math.max(8, Math.min(r.left, window.innerWidth - 348))
+					});
+				}
+				setOpen(which);
+			};
+
+			// 启动时从宿主拉取持久化配置（端口无关；一次即可）
+			react.useEffect(() => {
+				fetch("/bsg/monitor/config", { cache: "no-store" })
+					.then((r) => (r.ok ? r.json() : null))
+					.then((j) => {
+						if (j && j.ok) applyHostCfg(j.config);
+					})
+					.catch(() => {});
+			}, []);
+
+			react.useEffect(() => {
+				if (!open) return;
+				const handler = (ev) => {
+					if (ev.target instanceof Node) {
+						const inTrigger = rootRef.current && rootRef.current.contains(ev.target);
+						const inPopover = popoverRef.current && popoverRef.current.contains(ev.target);
+						if (!inTrigger && !inPopover) setOpen(null);
+					}
+				};
+				document.addEventListener("pointerdown", handler);
+				return () => document.removeEventListener("pointerdown", handler);
+			}, [open]);
+
+			const ok = data && data.ok === true;
+			const summary = ok ? data.summary : null;
+			const today = ok ? data.today : null;
+			const monthUsage = ok && data.monthUsage ? data.monthUsage : null;
+			let tokenStatus = null;
+			if (data) {
+				if (ok) tokenStatus = "ok";
+				else if (data.error === "NO_TOKEN") tokenStatus = "missing";
+				else tokenStatus = "invalid";
+			}
+			/** 凭据来源那行（账号登录 / 手填 / 未登录）。 */
+			const tokenSourceText = () => {
+				if (authSource === "account") return tr("token.status.account");
+				if (authSource === "manual") return tr("token.status.manual");
+				if (authSource === "none") return tr("token.status.none");
+				return "";
+			};
+			/** token 区那行提示文案（原先是 6 层嵌套三元）。 */
+			const tokenStatusText = () => {
+				if (tokenMsg === "saved") return tr("token.saved");
+				if (tokenMsg === "copied") return tr("token.copied");
+				if (tokenMsg === "clipboardFail") return tr("token.clipboardFail");
+				if (tokenStatus === "ok") return tr("token.status.ok");
+				if (tokenStatus === "missing") return tr("token.status.missing");
+				if (tokenStatus === "invalid") return tr("token.status.invalid");
+				return "";
+			};
+			// 余额不足提醒：低于阈值弹一次，之后按「间隔」静默；余额回升到阈值以上自动解除静默。
+			react.useEffect(() => {
+				if (!cfg.lowBalanceAlert) {
+					setAlertOpen(false);
+					return;
+				}
+				if (!ok || !summary) return;
+				const bal = balanceParts(summary).total;
+				if (lowBalanceRecovered(bal, cfg.lowBalanceThreshold)) {
+					// 已回到阈值以上：清掉静默记录，下次再跌破能立刻提醒
+					if (alertState.lastShownAt > 0 || alertState.mutedUntil > 0) {
+						setAlertState(saveAlertState({ lastShownAt: 0, mutedUntil: 0 }));
+					}
+					setAlertOpen(false);
+					return;
+				}
+				const now = Date.now();
+				const due = shouldAlertLowBalance({
+					enabled: true, // 开关已在上面判过
+					balance: bal,
+					threshold: cfg.lowBalanceThreshold,
+					now,
+					mutedUntil: alertState.mutedUntil,
+					lastShownAt: alertState.lastShownAt,
+					intervalMin: cfg.lowBalanceIntervalMin
+				});
+				if (!due) return;
+				setOpen(null); // 原生 Modal 的层级低于插件弹出面板，先收起面板，避免盖住宿主弹窗
+				setAlertOpen(true);
+				setAlertState(saveAlertState({ ...alertState, lastShownAt: now })); // 落盘：重启/刷新后间隔依然生效
+			}, [
+				data, // 每次采集到新数据都重新检测（store 每轮都是新对象）
+				cfg.lowBalanceAlert,
+				cfg.lowBalanceThreshold,
+				cfg.lowBalanceIntervalMin,
+				alertState.lastShownAt,
+				alertState.mutedUntil
+			]);
+
+			const closeAlert = () => setAlertOpen(false);
+			const muteAlertToday = () => {
+				const next = new Date();
+				next.setHours(24, 0, 0, 0); // 次日 00:00（本地时区）
+				setAlertState(saveAlertState({ ...alertState, mutedUntil: next.getTime() }));
+				setAlertOpen(false);
+			};
+			/** 从应用内充值页返回：收起外壳并立刻强制刷新一次余额/用量。 */
+			const closeTopUp = () => {
+				setTopUpOpen(false);
+				reload();
+			};
+			/** 原生充值页打开失败：收起外壳，回退到原来的浏览器充值入口。 */
+			const fallbackTopUp = () => {
+				setTopUpOpen(false);
+				openTopUpInBrowser();
+			};
+			const openTopUpPage = () => {
+				setAlertOpen(false);
+				chooseTopUpEntry(window, () => setTopUpOpen(true));
+			};
+			const topUpNode = topUpOpen
+				? react_dom.createPortal(
+						react.createElement(NativeTopUpFrame, { tr, onBack: closeTopUp, onFailed: fallbackTopUp }),
+						document.body
+					)
+				: null;
+			const alertThreshold = clampNum(cfg.lowBalanceThreshold, 0, 100000, CFG_DEFAULTS.lowBalanceThreshold);
+			const alertNode =
+				alertOpen && ok && summary
+					? buildLowBalanceAlert({
+							tr,
+							balance: balanceParts(summary).total,
+							threshold: alertThreshold,
+							onTopUp: openTopUpPage,
+							onMuteToday: muteAlertToday,
+							onClose: closeAlert
+						})
+					: null;
+
+			// 拖动中就用"目标顺序"渲染 —— 这就是预览：拖到哪儿看到的就是松手后的样子
+			const segments = buildSegments(tr, cfg, data, headerDnd.previewOrder);
+
+			const headerRow = react.createElement(
+				"div",
+				{ style: headerDnd.drag ? { ...S.row, cursor: "grabbing", userSelect: "none" } : S.row },
+				segments.map((s) =>
+					react.createElement(Segment, {
+						key: s.key,
+						label: s.label,
+						value: s.value,
+						bonusText: s.bonusText,
+						dot: s.dot,
+						tooltip: s.tooltip,
+						dragging: !!headerDnd.drag && headerDnd.drag.key === s.key,
+						segRef: headerDnd.refFor(s.key),
+						onPointerDown: headerDnd.onPointerDown(s.key),
+						onClick: () => {
+							if (headerDnd.swallowClick()) return; // 长按拖过之后的那次 click 不再打开面板
+							togglePanel("detail");
+						}
+					})
+				),
+				react.createElement(
+					"button",
+					{
+						type: "button",
+						style: S.topUpBtn,
+						title: tr("open.platform"),
+						"aria-label": tr("open.platform"),
+						onClick: (e) => {
+							e.stopPropagation();
+							chooseTopUpEntry(window, () => setTopUpOpen(true));
+						}
+					},
+					tr("open.platform.short")
+				),
+				react.createElement(
+					"button",
+					{
+						type: "button",
+						ref: gearRef,
+						style: { ...S.iconBtn, position: "relative" },
+						title: tr("config"),
+						"aria-label": tr("config"),
+						onClick: (e) => {
+							e.stopPropagation();
+							togglePanel("config");
+						}
+					},
+					"⚙",
+				)
+			);
+
+			if (!open) {
+				if (!alertNode && !topUpNode) return headerRow;
+				return react.createElement(react.Fragment, null, headerRow, alertNode, topUpNode);
+			}
+
+			// 弹出面板：fixed 定位 + portal 挂到 body（避免被对话代码区遮挡），
+			// 位置在打开时定格（⚙ 正下方，防屏幕溢出），下次打开再重新计算。
+			const popoverStyle = {
+				...S.popover,
+				position: "fixed",
+				top: (anchorPos ? anchorPos.top : 8) + "px",
+				left: (anchorPos ? anchorPos.left : 8) + "px",
+				zIndex: 2147483000
+			};
+			const renderRoot = (popover) =>
+				react.createElement(
+					react.Fragment,
+					null,
+					react.createElement("div", { style: { position: "relative" }, ref: rootRef }, headerRow),
+					react_dom.createPortal(react.createElement("div", { style: popoverStyle, ref: popoverRef }, popover), document.body),
+					alertNode,
+					topUpNode
+				);
+
+			if (open === "detail") {
+				return renderRoot(
+					react.createElement(
+						react.Fragment,
+						null,
+						!ok &&
+							react.createElement(
+								"div",
+								{ style: S.error },
+								data && data.error === "NO_TOKEN"
+									? tr("noToken.title") + " — " + tr("noToken.hint")
+									: `${tr("fetchFailed")}: ${(data && (data.message || data.error)) || "?"}`
+							),
+						summary &&
+							react.createElement(
+								"div",
+								null,
+								react.createElement("div", { style: S.section, children: tr("month") }),
+								react.createElement(Row, {
+									label: tr("balance"),
+									children: [
+										react.createElement("span", { key: "t", children: fmtCny(balanceParts(summary).total) }),
+										bonusTextOf(summary, tr)
+											? react.createElement("span", {
+													key: "b",
+													style: { color: BONUS_COLOR, marginLeft: "4px" },
+													children: bonusTextOf(summary, tr)
+												})
+											: null
+									]
+								}),
+								react.createElement(Row, {
+									label: tr("month.tokens"),
+									value: monthUsage ? fmtTokens(monthUsage.tokens) : "—"
+								}),
+								react.createElement(Row, {
+									label: tr("month.cost"),
+									value: monthUsage ? fmtCny(monthUsage.cost) : "—"
+								}),
+								react.createElement(Row, {
+									label: tr("total.tokens"),
+									value: data.alltime ? fmtTokens(data.alltime.tokens) : "—"
+								}),
+								react.createElement(Row, {
+									label: tr("total.cost"),
+									value: data.alltime ? fmtCny(data.alltime.cost) : "—"
+								})
+							),
+						today &&
+							react.createElement(
+								"div",
+								null,
+								react.createElement("div", { style: S.section, children: tr("today") + " · " + (data.month || "") }),
+								react.createElement(
+									"div",
+									{ style: S.rowLine },
+									react.createElement(Cell, { label: tr("today.prompt"), value: fmtTokens(today.prompt) }),
+									react.createElement(Cell, { label: tr("today.completion"), value: fmtTokens(today.completion) }),
+									react.createElement(Cell, { label: tr("today.cacheHit"), value: fmtTokens(today.cacheHit) }),
+									react.createElement(Cell, { label: tr("today.cacheMiss"), value: fmtTokens(today.cacheMiss) })
+								),
+								react.createElement(Row, { label: tr("today.total"), value: fmtTokens(today.total) }),
+								react.createElement(Row, { label: tr("today.cost"), value: fmtCny(today.cost) })
+							),
+						react.createElement(
+							"div",
+							{ style: S.footer },
+							react.createElement("span", {
+								children: (data && data.fetchedAt && tr("updated") + " " + fmtTime(data.fetchedAt)) || ""
+							}),
+							react.createElement(
+								"button",
+								{
+									style: S.refreshBtn,
+									onClick: (e) => {
+										e.stopPropagation();
+										reload();
+									}
+								},
+								tr("refresh")
+							)
+						)
+					)
+				);
+			}
+
+			// 配置面板（只留显示开关；排序改成会话头部直接拖）
+			return renderRoot(
+				react.createElement(
+					react.Fragment,
+					null,
+					react.createElement(
+						"div",
+						{ style: { display: "flex", alignItems: "center", gap: "6px", margin: "0 0 4px" } },
+						react.createElement(
+							"span",
+							{ style: { font: F.value, marginRight: "auto" } },
+							tr("cfg.lang")
+						),
+						[["zh", "中文"], ["en", "English"]].map(([code, label]) =>
+							react.createElement(
+								"button",
+								{
+									key: code,
+									type: "button",
+									style: {
+										...S.refreshBtn,
+										...(cfg.lang === code
+											? {
+													borderColor: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))",
+													color: "var(--dsw-alias-brand-primary, var(--dsw-alias-accent, currentColor))"
+												}
+											: {})
+									},
+									onClick: (e) => {
+										e.stopPropagation();
+										updateCfg("lang", code);
+									}
+								},
+								label
+							)
+						)
+					),
+					// API Key 筛选：与平台页面的「API Key」下拉同口径。
+					// 默认「全部 Key」（与升级前语义一致），选了具体 Key 就只看那一个。
+					(() => {
+						const keyId = cfg.keyTrackingId || "all";
+						const opts = [["all", tr("cfg.key.all")]].concat(
+							(data && Array.isArray(data.keys) ? data.keys : []).map((k) => [k.trackingId, k.name])
+						);
+						// 选中的 Key 不在列表里（列表没拉到 / 已被删除）也要显示出来，别静默变回「全部」
+						if (keyId !== "all" && !opts.some((pair) => pair[0] === keyId)) {
+							opts.push([keyId, `${String(keyId).slice(0, 8)}…`]);
+						}
+						return react.createElement(
+							"div",
+							{ style: { display: "flex", alignItems: "center", gap: "6px", margin: "0 0 4px" } },
+							react.createElement(
+								"span",
+								{ style: { font: F.value, marginRight: "auto" } },
+								tr("cfg.key")
+							),
+							react.createElement(
+								"select",
+								{
+									value: keyId,
+									title: tr("cfg.key.hint"),
+									onChange: (e) => updateCfg("keyTrackingId", e.target.value),
+									style: {
+										...S.refreshBtn,
+										minWidth: "150px",
+										background: "var(--dsw-alias-bg-layer-2, var(--dsw-alias-fill-l2, transparent))",
+										color: "var(--dsw-alias-label-primary, inherit)"
+									}
+								},
+								opts.map((pair) => react.createElement("option", { key: pair[0], value: pair[0] }, pair[1]))
+							)
+						);
+					})(),
+					react.createElement("div", { style: S.configTitle, children: tr("config.title") }),
+					react.createElement("div", {
+						style: { ...S.configDesc, margin: "2px 0 6px" },
+						children: tr("cfg.drag.hint")
+					}),
+					react.createElement(
+						"div",
+						{ style: { margin: "4px 0 6px", borderTop: "1px solid var(--dsw-alias-border-l2, transparent)" } },
+						(cfg.order || ITEM_KEYS).map((key) =>
+							react.createElement(Toggle, {
+								key: key,
+								label: tr(`cfg.${key}`),
+								desc: tr(`cfg.${key}.desc`),
+								checked: !!cfg[key],
+								onChange: (v) => updateCfg(key, v)
+							})
+						)
+					),
+					react.createElement(Toggle, {
+						label: tr("cfg.sidebar"),
+						desc: tr("cfg.sidebar.desc"),
+						checked: !!cfg.sidebar,
+						onChange: (v) => updateCfg("sidebar", v)
+					}),
+					// 余额不足提醒：开关 + 阈值/间隔（阈值与间隔都在面板里填）
+					react.createElement(Toggle, {
+						label: tr("cfg.lowBalance"),
+						desc: tr("cfg.lowBalance.desc"),
+						checked: !!cfg.lowBalanceAlert,
+						onChange: (v) => updateCfg("lowBalanceAlert", v)
+					}),
+					!!cfg.lowBalanceAlert &&
+						react.createElement(
+							react.Fragment,
+							null,
+							react.createElement(
+								"div",
+								{ style: { display: "flex", flexWrap: "wrap", gap: "10px", padding: "0 0 4px" } },
+								react.createElement(NumField, {
+									label: tr("cfg.lowBalance.threshold"),
+									value: cfg.lowBalanceThreshold,
+									min: 0,
+									max: 100000,
+									step: 1,
+									onChange: (v) => updateCfg("lowBalanceThreshold", v)
+								}),
+								react.createElement(NumField, {
+									label: tr("cfg.lowBalance.interval"),
+									value: Math.round((Number(cfg.lowBalanceIntervalMin) / 60) * 100) / 100,
+									min: 0.02,
+									max: 168,
+									step: 0.5,
+									onChange: (v) => updateCfg("lowBalanceIntervalMin", Math.max(1, Math.round(v * 60)))
+								})
+							),
+							react.createElement("div", {
+								style: {
+									font: F.tiny,
+									color: "var(--dsw-alias-label-tertiary, inherit)",
+									lineHeight: "1.5",
+									padding: "0 0 6px"
+								},
+								children: tr("cfg.lowBalance.hint")
+							})
+						),
+					// 侧边栏显示项：与头部解耦的独立一套（这里只控显示；顺序在侧边栏里长按拖动调整）
+					!!cfg.sidebar &&
+						(() => {
+							const order = sidebarOrderOf(cfg);
+							const shown = sidebarItemsOf(cfg);
+							const toggleItem = (key, on) => {
+								// 打开时插回它在 sidebarOrder 里的自然位置，而不是一律追加到末尾
+								const next = on ? order.filter((k) => shown.includes(k) || k === key) : shown.filter((k) => k !== key);
+								updateCfg("sidebarItems", next);
+							};
+							return react.createElement(
+								"div",
+								{
+									style: {
+										margin: "4px 0 6px",
+										paddingTop: "8px",
+										borderTop: "1px solid var(--dsw-alias-border-l2, transparent)"
+									}
+								},
+								react.createElement("div", { style: S.configTitle, children: tr("cfg.sidebar.items") }),
+								react.createElement("div", {
+									style: {
+										font: F.tiny,
+										color: "var(--dsw-alias-label-tertiary, inherit)",
+										lineHeight: "1.5",
+										margin: "2px 0 6px"
+									},
+									children: tr("cfg.sidebar.items.hint")
+								}),
+								order.map((key) =>
+									react.createElement(SideRow, {
+										key,
+										label: tr(`cfg.${key}`),
+										checked: shown.includes(key),
+										onToggle: (v) => toggleItem(key, v)
+									})
+								)
+							);
+						})(),
+					react.createElement(
+						"div",
+						{
+							style: {
+								margin: "8px 0 0",
+								paddingTop: "8px",
+								borderTop: "1px solid var(--dsw-alias-border-l2, transparent)"
+							}
+						},
+						react.createElement("div", { style: S.configTitle, children: tr("token.section") }),
+						react.createElement(
+							"div",
+							{
+								style: { font: F.small, color: "var(--dsw-alias-label-secondary, inherit)", margin: "2px 0 6px" }
+							},
+							tokenSourceText()
+						),
+						authSource === "none" &&
+							react.createElement(
+								"div",
+								{
+									style: {
+										font: F.tiny,
+										color: "var(--dsw-alias-label-tertiary, inherit)",
+										margin: "0 0 6px",
+										lineHeight: "1.5"
+									}
+								},
+								tr("token.signedOutHint")
+							),
+						(authSource === "none" || authSource === "manual") && tokenInputRow(),
+						react.createElement(
+							"details",
+							null,
+							react.createElement("summary", { style: { font: F.tiny, color: "var(--dsw-alias-label-tertiary, inherit)", cursor: "pointer" } }, tr("token.advanced")),
+							react.createElement(
+								"div",
+								{ style: { display: "flex", flexWrap: "wrap", gap: "6px", margin: "6px 0" } },
+								react.createElement(
+								"button",
+								{
+									style: S.refreshBtn,
+									onClick: (e) => {
+										e.stopPropagation();
+										window.open("https://platform.deepseek.com/usage", "_blank", "noopener,noreferrer");
+									}
+								},
+								tr("token.open")
+							),
+							react.createElement(
+								"a",
+								{
+									href: BOOKMARKLET,
+									title: tr("token.bookmark.hint"),
+									onClick: (e) => e.preventDefault(),
+									style: {
+										...S.refreshBtn,
+										textDecoration: "none",
+										display: "inline-flex",
+										alignItems: "center"
+									}
+								},
+								tr("token.bookmark")
+							),
+							react.createElement(
+								"button",
+								{
+									style: S.refreshBtn,
+									onClick: (e) => {
+										e.stopPropagation();
+										copyBookmarklet();
+									}
+								},
+								tr("token.copyBookmark")
+							),
+							react.createElement(
+								"button",
+								{
+									style: S.refreshBtn,
+									onClick: (e) => {
+										e.stopPropagation();
+										copyTokenSnippet();
+									}
+								},
+								tr("token.copySnippet")
+							)
+						),
+						react.createElement(
+							"div",
+							{ style: { font: F.tiny, color: "var(--dsw-alias-label-tertiary, inherit)", margin: "0 0 6px", lineHeight: "1.5" }, children: tr("token.bookmark.hint") }
+						),
+						authSource === "account" &&
+							react.createElement(
+								"div",
+								{ style: { font: F.tiny, color: "var(--dsw-alias-label-tertiary, inherit)", marginTop: "6px", lineHeight: "1.5" } },
+								tr("token.accountPriority")
+							),
+						authSource === "account" && tokenInputRow()
+					),
+						react.createElement(
+							"div",
+							{
+								style: {
+									font: F.tiny,
+									marginTop: "6px",
+									color:
+										tokenStatus === "ok"
+											? "var(--dsw-alias-state-success-primary, var(--dsw-alias-success, currentColor))"
+											: "var(--dsw-alias-label-tertiary, inherit)"
+								},
+								children: tokenStatusText()
+							}
+						)
+					),
+				)
+			);
+		}
+		//#endregion
+
+		//#region 2) 侧边栏底部（竖排，order + 开关驱动）
+		function DsmUsageSidebar(props) {
+			const { data } = useDsmUsage();
+			const cfg = useCfg();
+			const tr = (key) => trKey(cfg.lang, key);
+			// 侧边栏有自己的一套显示项与顺序（与头部解耦）；老配置缺字段时按头部推导
+			const sidebarDnd = useDragReorder({
+				order: () => sidebarOrderOf(cfg),
+				isVisible: (k) => sidebarItemsOf(cfg).includes(k),
+				onCommit: (next) => updateCfg("sidebarOrder", next),
+				axis: "y"
+			});
+			if (!cfg.sidebar) return null;
+			const ok = data && data.ok === true;
+			const dotColor = !data
+				? "#888"
+				: ok
+					? "var(--dsw-alias-state-success-primary, var(--dsw-alias-success, currentColor))"
+					: "var(--dsw-alias-state-error-primary, var(--dsw-alias-danger, currentColor))";
+
+			const shownItems = sidebarItemsOf(cfg);
+			const rows = [];
+			for (const key of sidebarDnd.previewOrder || sidebarOrderOf(cfg)) {
+				if (!shownItems.includes(key)) continue;
+				const isBalance = key === "balance";
+				const dragging = !!sidebarDnd.drag && sidebarDnd.drag.key === key;
+				rows.push(
+					react.createElement(
+						"div",
+						{
+							style: { ...S.stackRow, ...(dragging ? S.stackDrag : {}) },
+							key,
+							ref: sidebarDnd.refFor(key),
+							onPointerDown: sidebarDnd.onPointerDown(key)
+						},
+						react.createElement("span", { style: S.stackLabel, children: segmentLabel(key, tr) }),
+						react.createElement("span", {
+							style: { ...S.stackValue, ...(isBalance ? { display: "inline-flex", alignItems: "center", gap: "5px" } : {}) },
+							children: isBalance
+								? react.createElement(react.Fragment, null,
+									react.createElement("span", { style: { ...S.dot, background: dotColor } }),
+									segmentValue(key, data),
+									bonusTextOf(data && data.summary, tr) &&
+										react.createElement("span", { style: { color: BONUS_COLOR }, children: bonusTextOf(data && data.summary, tr) }))
+								: segmentValue(key, data)
+						})
+					)
+				);
+			}
+			if (rows.length === 0) return null;
+
+			const box = react.createElement(
+				"div",
+				{
+					style: {
+						...S.stack,
+						boxSizing: "border-box",
+						width: "100%",
+						padding: "8px 10px",
+						borderTop: "1px solid var(--dsw-alias-border-l2, transparent)"
+					}
+				},
+				rows
+			);
+
+			// 折叠导轨态：只留一个状态点
+			if (props.wide === false) {
+				return react.createElement("button", {
+					type: "button",
+					title: tr("balance.tooltip"),
+					style: { ...S.iconBtn, width: "28px", height: "28px", border: "0", background: "transparent" },
+					children: react.createElement("span", { style: { ...S.dot, width: "8px", height: "8px", background: dotColor } })
+				});
+			}
+			return box;
+		}
+		//#endregion
+
+		//#region 插件注册
+		const inject = ["slots", "locale"];
+		/**
+		 * 客户端插件体：注册字典 + 展示位（会话头部 + 侧边栏；
+		 * 「用量」标签页已移除，完整详情在点会话头部信息段弹出的窗口里）。
+		 * @param ctx - 客户端根上下文。
+		 */
+		function apply(ctx) {
+			ensureSegStyle();
+			ctx.effect(
+				() => ctx.locale.register("dsm", { zh, en }),
+				"ui-dsm-usage: dictionaries"
+			);
+			// 1) 会话头部：横向信息段 + 齿轮
+			ctx.slots.inject(
+				"conversation.session.header.actions",
+				() =>
+					ctx.slots.register(
+						{
+							name: "conversation.session.header.actions",
+							id: "dsm-usage",
+							order: 15,
+							locale: "dsm"
+						},
+						DsmUsageAction
+					)
+			);
+			// 2) 侧边栏底部：竖排
+			ctx.slots.inject(
+				"sidebar.footer.action",
+				() =>
+					ctx.slots.register(
+						{
+							name: "sidebar.footer.action",
+							id: "dsm-usage-sidebar",
+							order: 20,
+							locale: "dsm"
+						},
+						DsmUsageSidebar
+					)
+			);
+		}
+		//#endregion
+
+		exports.apply = apply;
+		exports.__moveInOrder = moveInOrder;
+		exports.__balanceParts = balanceParts; // 供 test/client-test.mjs 做纯函数自检
+		exports.__buildLowBalanceAlert = buildLowBalanceAlert;
+		exports.__chooseTopUpEntry = chooseTopUpEntry;
+		exports.__openNativeTopUp = openNativeTopUp;
+		exports.__shouldAlertLowBalance = shouldAlertLowBalance;
+		exports.__lowBalanceRecovered = lowBalanceRecovered;
+		exports.__sidebarItemsOf = sidebarItemsOf;
+		exports.__sidebarOrderOf = sidebarOrderOf;
+		exports.__migrateCfg = migrateCfg;
+		exports.inject = inject;
+		return module.exports;
+    }
+    let integratedMonitorPlugin = null
+    function installIntegratedMonitor(ctx) {
+      if (typeof document === 'undefined') return
+      const reactDom = require('react-dom')
+      const primitives = require('@deepseek-ai/dsh-client-ui-primitives/client')
+      if (typeof reactDom?.createPortal !== 'function' || typeof primitives?.Modal !== 'function') return
+      if (integratedMonitorPlugin === null) integratedMonitorPlugin = createIntegratedMonitorPlugin(require)
+      integratedMonitorPlugin.apply(ctx)
+    }
+
+
 
     const NS = 'bettersidebarGroups'
     const STORAGE_KEY = 'dsh.bettersidebar.workspace-groups.v1'
@@ -415,6 +2746,45 @@ window.__ModuleLoader__.load({
         },
       }
     }
+    // Scroll-aware global panel navigation. The host scroll viewport first
+    // scrolls the vertical nav away. As soon as it is no longer fully visible we
+    // fold it into a compact sticky horizontal small-icon rail. The compact flow
+    // height is fixed and short, so native outer scrolling quickly reaches its
+    // end below the bar and hands the gesture to the inner workspace list. No
+    // scroll-linked margins or layout writes exist to feed back into scrolling.
+    // Triggering is a passive read of scrollTop only; wheel/touch are never touched.
+    const PANEL_NAV_LAYOUT = Object.freeze({
+      marginBottom: 8,
+      compactHeight: 28,
+      regionShiftStart: 18,
+      durationMs: 420,
+      labelDelayMs: 80,
+      labelDurationMs: 240,
+    })
+    const PANEL_NAV_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
+    // Whole-sidebar collapse / expand. The host already eases the grid track;
+    // these values make the mutually visible icons glide between the wide
+    // navigation, the compact row and the vertical 42px rail without a snap.
+    const RAIL_MOTION = Object.freeze({
+      durationMs: 480,
+      glyphEase: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      settleMs: 300,
+      settleDelayMs: 30,
+    })
+    /** Shared-element FLIP for one icon: center-to-center travel plus isotropic
+     * scale from the old box to the final box. Returns null when already at rest. */
+    function railGlyphKeyframes(before, after) {
+      if (!before || !after || !(before.width > 0) || !(before.height > 0) || !(after.width > 0) || !(after.height > 0)) return null
+      const dx = (before.left + before.width / 2) - (after.left + after.width / 2)
+      const dy = (before.top + before.height / 2) - (after.top + after.height / 2)
+      const sx = before.width / after.width
+      const sy = before.height / after.height
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(sx - 1) + Math.abs(sy - 1) < 0.01) return null
+      const round = value => Math.round(value * 10000) / 10000
+      const from = 'translate3d(' + round(dx) + 'px, ' + round(dy) + 'px, 0) scale(' + round(sx) + ', ' + round(sy) + ')'
+      return [{ transform: from }, { transform: 'translate3d(0px, 0px, 0) scale(1, 1)' }]
+    }
+
     /**
      * DOM controller for the enhanced collapsed rail. Kept outside React so
      * the complete collapse / expand / remount / teardown lifecycle can be
@@ -432,6 +2802,243 @@ window.__ModuleLoader__.load({
       let retryRaf = 0
       let attempts = 0
       let disposed = false
+      let navNode = null
+      let navViewport = null
+      let navObserver = null
+      let layoutObserver = null
+      let navAnimations = []
+      let navWasWide = false
+      let scrollListening = null
+      let innerScrollListening = null
+      let railCollapsed = null
+      let railPose = null
+      let railAnimations = []
+      const reducedNavMotion = () => {
+        try { return win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true } catch { return false }
+      }
+      const cancelNavAnimations = () => {
+        for (const animation of navAnimations) {
+          try { animation.cancel() } catch { /* already finished */ }
+        }
+        navAnimations = []
+        if (navNode?.style && typeof navNode.style.removeProperty === 'function' && (navNode.style.overflow === 'hidden' || navNode.style.overflow === 'visible')) {
+          navNode.style.removeProperty('overflow')
+        }
+      }
+      const trackNavAnimation = (animation) => {
+        navAnimations.push(animation)
+        animation.finished.then?.(() => {
+          navAnimations = navAnimations.filter(item => item !== animation)
+          if (navAnimations.length === 0 && navNode?.style && (navNode.style.overflow === 'hidden' || navNode.style.overflow === 'visible')) navNode.style.removeProperty('overflow')
+        }, () => {})
+      }
+      const cancelRailAnimations = () => {
+        const running = railAnimations
+        railAnimations = []
+        for (const animation of running) {
+          try { animation.cancel() } catch { /* already finished */ }
+        }
+      }
+      const trackRailAnimation = (animation) => {
+        railAnimations.push(animation)
+        animation.finished?.then?.(() => {
+          railAnimations = railAnimations.filter(item => item !== animation)
+        }, () => {})
+      }
+      const captureRailPose = () => {
+        if (root === null) return null
+        const box = node => {
+          const rect = node?.getBoundingClientRect?.()
+          return rect && rect.width > 0 && rect.height > 0 ? { node, left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+        }
+        const nav = root.querySelector?.('nav[class*="_panelList"]') ?? null
+        const glyphs = [...(nav?.querySelectorAll?.('[class*="_panelGlyph"]') ?? [])].map(box).filter(Boolean)
+        const toggle = box(root.querySelector?.('[data-sidebar-toggle]'))
+        const region = root.querySelector?.('[class*="_regionArea"]') ?? null
+        return { glyphs, toggle, region }
+      }
+      const animateRailTransition = (before, after, collapsing) => {
+        if (!before || !after) return
+        const duration = RAIL_MOTION.durationMs
+        const timing = { duration, easing: RAIL_MOTION.glyphEase, fill: 'backwards' }
+        const fly = (oldRect, target) => {
+          if (!target || typeof target.node?.animate !== 'function') return
+          const frames = railGlyphKeyframes(oldRect, target)
+          if (frames === null) return
+          try { trackRailAnimation(target.node.animate(frames, timing)) } catch { /* final icon layout is already correct */ }
+        }
+        const oldByNode = new Map((before.glyphs ?? []).map(item => [item.node, item]))
+        for (let index = 0; index < after.glyphs.length; index++) {
+          const target = after.glyphs[index]
+          fly(oldByNode.get(target.node) ?? before.glyphs?.[index], target)
+        }
+        if (after.toggle) fly(before.toggle, after.toggle)
+        // The expanded workspace panel was display:none in the rail. On the way
+        // out it settles in just behind the returning icons, never delaying hits.
+        if (!collapsing && after.region !== null && typeof after.region.animate === 'function') {
+          try {
+            trackRailAnimation(after.region.animate([
+              { opacity: 0, transform: 'translate3d(0px, -6px, 0)' },
+              { opacity: 1, transform: 'translate3d(0px, 0px, 0)' },
+            ], { duration: RAIL_MOTION.settleMs, delay: RAIL_MOTION.settleDelayMs, easing: RAIL_MOTION.glyphEase, fill: 'backwards' }))
+          } catch { /* region already visible */ }
+        }
+      }
+      const clearNavMarks = (nav) => {
+        if (!nav) return
+        nav.removeAttribute('data-bsg-nav-compact')
+        if (nav.style && typeof nav.style.removeProperty === 'function') nav.style.removeProperty('margin-bottom')
+        for (const button of nav.querySelectorAll?.('button[data-bsg-nav-title]') ?? []) {
+          button.removeAttribute('title')
+          button.removeAttribute('data-bsg-nav-title')
+        }
+      }
+      const setNavCompactMark = (nav, compact) => {
+        if (compact) {
+          nav.setAttribute('data-bsg-nav-compact', '')
+          // The host disables its Tooltip while labels are rendered. Once they
+          // are visually hidden, expose the same accessible name as a native
+          // title without touching button behaviour or layout.
+          for (const button of nav.querySelectorAll?.('button[aria-label]') ?? []) {
+            if (button.hasAttribute?.('title')) continue
+            const label = button.getAttribute('aria-label')
+            if (!label) continue
+            button.setAttribute('title', label)
+            button.setAttribute('data-bsg-nav-title', '')
+          }
+        } else {
+          clearNavMarks(nav)
+        }
+      }
+      const regionShiftPx = (scrollTop) => Math.max(0, (Number(scrollTop) || 0) - PANEL_NAV_LAYOUT.regionShiftStart)
+      const setRegionShift = (viewport, scrollTop) => {
+        if (!viewport?.style || typeof viewport.style.setProperty !== 'function') return
+        const next = regionShiftPx(scrollTop) + 'px'
+        if (viewport.style.getPropertyValue('--bsg-nav-region-shift') !== next) viewport.style.setProperty('--bsg-nav-region-shift', next)
+      }
+      const clearRegionShift = (viewport) => {
+        if (viewport?.style && typeof viewport.style.removeProperty === 'function') viewport.style.removeProperty('--bsg-nav-region-shift')
+      }
+      const animateNavChange = (nav, compact, scrollTop) => {
+        cancelNavAnimations()
+        const region = nav.nextElementSibling ?? nav.parentElement?.querySelector?.('[class*="_regionArea"]') ?? null
+        const oldGlyphs = [...(nav.querySelectorAll?.('[class*="_panelGlyph"]') ?? [])]
+        const oldGlyphRects = oldGlyphs.map(node => node.getBoundingClientRect?.())
+        const oldRegionRect = region?.getBoundingClientRect?.()
+        setNavCompactMark(nav, compact)
+        const scrollRegion = nav.closest?.('[data-sidebar-scrollport]') ?? nav.closest?.('[class*="_scrollArea"]') ?? null
+        if (compact) setRegionShift(scrollRegion, scrollTop)
+        else clearRegionShift(scrollRegion)
+        const shiftPx = compact ? regionShiftPx(scrollTop) : 0
+        const duration = PANEL_NAV_LAYOUT.durationMs
+        // The compact layout is already active, so native hit boxes, scroll height
+        // and wheel hand-off are final before any animation starts. Only glyph
+        // transforms and the workspace region's transform are animated below.
+        if (compact) nav.style.overflow = 'visible'
+        const newGlyphs = [...(nav.querySelectorAll?.('[class*="_panelGlyph"]') ?? [])]
+        for (let i = 0; i < newGlyphs.length; i += 1) {
+          const before = oldGlyphRects[i]
+          const glyph = newGlyphs[i]
+          if (!before || typeof glyph.animate !== 'function') continue
+          const after = glyph.getBoundingClientRect?.()
+          if (!after) continue
+          const dx = before.left - after.left
+          const dy = before.top - after.top
+          if (Math.abs(dx) + Math.abs(dy) < 0.25) continue
+          try {
+            trackNavAnimation(glyph.animate([
+              { transform: 'translate3d(' + dx + 'px, ' + dy + 'px, 0)' },
+              { transform: 'translate3d(0px, 0px, 0)' },
+            ], { duration, easing: PANEL_NAV_EASE, fill: 'backwards' }))
+          } catch { /* decorative; final layout is already correct */ }
+        }
+        if (region !== null && typeof region.animate === 'function') {
+          const afterRegionRect = region.getBoundingClientRect?.()
+          // Compact CSS already pins the region at +24px with a compositor transform.
+          // WAAPI replaces that property, so enter flights end at +24px and start
+          // from the old native position; exit flights start at the pinned +24px
+          // position and land at the native transform:none.
+          const afterFlowTop = compact ? afterRegionRect.top - shiftPx : afterRegionRect.top
+          const dy = oldRegionRect && afterRegionRect ? oldRegionRect.top - afterFlowTop : 0
+          const endTransform = 'translate3d(0px, ' + shiftPx + 'px, 0)'
+          const startTransform = 'translate3d(0px, ' + dy + 'px, 0)'
+          if (Math.abs(dy) >= 0.25 || shiftPx > 0) {
+            try {
+              trackNavAnimation(region.animate([
+                { transform: startTransform },
+                { transform: endTransform },
+              ], { duration, easing: PANEL_NAV_EASE, fill: 'backwards' }))
+            } catch { /* region is already at its final fixed position */ }
+          }
+        }
+        if (!compact) {
+          for (const title of nav.querySelectorAll?.('[class*="_panelTitle"]') ?? []) {
+            if (typeof title.animate !== 'function') continue
+            try {
+              trackNavAnimation(title.animate([
+                { opacity: 0 },
+                { opacity: 1 },
+              ], { duration: PANEL_NAV_LAYOUT.labelDurationMs, delay: PANEL_NAV_LAYOUT.labelDelayMs, easing: 'ease-out', fill: 'backwards' }))
+            } catch { /* labels are already readable */ }
+          }
+        }
+      }
+      const onPanelNavScroll = () => {
+        if (!disposed) sync()
+      }
+      const syncPanelNav = (collapsed) => {
+        if (root === null || !root.isConnected) return
+        const nav = root.querySelector?.('nav[class*="_panelList"]') ?? null
+        const viewport = nav?.closest?.('[data-sidebar-scrollport]') ?? nav?.closest?.('[class*="_scrollArea"]') ?? null
+        const innerScroller = root.querySelector?.('[data-sidebar-list-area]') ?? null
+        if (nav !== navNode || viewport !== navViewport || innerScroller !== innerScrollListening) {
+          cancelNavAnimations()
+          if (navNode && navNode !== nav) { clearNavMarks(navNode); clearRegionShift(navViewport) }
+          if (scrollListening && typeof scrollListening.removeEventListener === 'function') scrollListening.removeEventListener('scroll', onPanelNavScroll)
+          if (innerScrollListening && typeof innerScrollListening.removeEventListener === 'function') innerScrollListening.removeEventListener('scroll', onPanelNavScroll)
+          scrollListening = viewport && typeof viewport.addEventListener === 'function' ? viewport : null
+          innerScrollListening = innerScroller && typeof innerScroller.addEventListener === 'function' ? innerScroller : null
+          if (scrollListening) scrollListening.addEventListener('scroll', onPanelNavScroll, { passive: true })
+          if (innerScrollListening) innerScrollListening.addEventListener('scroll', onPanelNavScroll, { passive: true })
+          navNode = nav
+          navViewport = viewport
+          navWasWide = false
+          if (layoutObserver !== null) {
+            layoutObserver.disconnect()
+            layoutObserver.observe(root)
+            if (navNode) layoutObserver.observe(navNode)
+            if (viewport) layoutObserver.observe(viewport)
+          }
+        }
+        if (nav === null) return
+        const hostWide = !collapsed && nav.querySelector?.('[class*="_panelTitle"]') !== null
+        const scrollTop = hostWide && viewport ? Math.max(0, Number(viewport.scrollTop) || 0) : 0
+        // 0 = native labelled vertical list. Any positive scroll means its top is
+        // clipped; fold to the compact sticky small-icon rail. Compact layout
+        // shrinks the outer scroll range to only a few pixels; at its end the
+        // workspace region sits exactly below the 28px bar, so the host reaches
+        // atEnd immediately and passes the rest of the gesture to the inner list.
+        // This controller never writes scrollTop or any margin while scrolling.
+        const innerScroll = innerScrollListening ? Math.max(0, Number(innerScrollListening.scrollTop) || 0) : 0
+        // Either the host's outer viewport moving (the nav list itself becomes
+        // incomplete) OR the workspace/session list inside it being scrolled
+        // keeps the compact small-icon rail active and pinned. Triggering is
+        // passive observation; no wheel/touch or scroll position is modified.
+        const compact = hostWide && viewport !== null && (scrollTop > 0.5 || innerScroll > 0.5)
+        const animate = navWasWide && hostWide && !reducedNavMotion()
+        navWasWide = hostWide
+        const current = nav.hasAttribute('data-bsg-nav-compact')
+        if (compact === current) {
+          if (compact && viewport) setRegionShift(viewport, scrollTop)
+          return
+        }
+        if (animate) animateNavChange(nav, compact, scrollTop)
+        else {
+          setNavCompactMark(nav, compact)
+          if (compact && viewport) setRegionShift(viewport, scrollTop)
+          else clearRegionShift(viewport)
+        }
+      }
       const restoreTrack = () => {
         if (!frame || !root?.hasAttribute('data-bsg-rail')) return
         const columns = frame.style.gridTemplateColumns
@@ -466,8 +3073,24 @@ window.__ModuleLoader__.load({
         }
         if (frame === doc.body) frame = null
         if (frame !== null) frame.setAttribute('data-bsg-frame', '')
+        cancelNavAnimations()
+        cancelRailAnimations()
+        railCollapsed = null
+        railPose = null
+        navNode = null
+        navViewport = null
+        navWasWide = false
         observer = new win.MutationObserver(sync)
         observer.observe(root, { attributes: true, childList: true, attributeFilter: ['class'] })
+        // Responsive panel navigation: watch only the sidebar subtree for
+        // entries being pinned/unpinned and its layout boxes for viewport
+        // height changes. No scroll/wheel/touch listeners are installed.
+        navObserver?.disconnect()
+        navObserver = new win.MutationObserver(sync)
+        navObserver.observe(root, { childList: true, subtree: true })
+        layoutObserver?.disconnect()
+        layoutObserver = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => sync()) : null
+        if (layoutObserver !== null) layoutObserver.observe(root)
         if (frame !== null) {
           observer.observe(frame, {
             attributes: true,
@@ -501,6 +3124,8 @@ window.__ModuleLoader__.load({
         const collapsed = frame !== null
           && frame.hasAttribute('data-sidebar-collapsed')
           && !frame.hasAttribute('data-sidebar-drawer')
+        const previousCollapsed = railCollapsed
+        const previousPose = railPose
         if (collapsed) {
           if (!root.hasAttribute('data-bsg-rail')) root.setAttribute('data-bsg-rail', '')
           const columns = frame.style.gridTemplateColumns
@@ -510,6 +3135,17 @@ window.__ModuleLoader__.load({
           restoreTrack()
         }
         updateReturnButton()
+        syncPanelNav(collapsed)
+        const pose = captureRailPose()
+        railCollapsed = collapsed
+        if (previousCollapsed === null || previousCollapsed === collapsed) {
+          // First observation is never animated. Same-state notifications are
+          // refreshes from layout (and may fire during the track transition).
+          if (railAnimations.length === 0) railPose = pose
+          return
+        }
+        railPose = pose
+        if (!reducedNavMotion()) animateRailTransition(previousPose, pose, collapsed)
       }
       const start = () => {
         if (disposed) return
@@ -569,13 +3205,26 @@ window.__ModuleLoader__.load({
           win.cancelAnimationFrame(retryRaf)
           observer?.disconnect()
           structureObserver?.disconnect()
+          navObserver?.disconnect()
+          layoutObserver?.disconnect()
+          if (scrollListening && typeof scrollListening.removeEventListener === 'function') scrollListening.removeEventListener('scroll', onPanelNavScroll)
+          if (innerScrollListening && typeof innerScrollListening.removeEventListener === 'function') innerScrollListening.removeEventListener('scroll', onPanelNavScroll)
+          scrollListening = null
+          innerScrollListening = null
+          cancelNavAnimations()
+          cancelRailAnimations()
+          railCollapsed = null
+          railPose = null
+          clearNavMarks(navNode)
+          clearRegionShift(navViewport)
+          navNode = null
           unsubscribePanel?.()
           if (typeof doc.removeEventListener === 'function') doc.removeEventListener('click', onNavigationMotion, true)
           returnButton?.parentElement?.removeChild(returnButton)
           restoreTrack()
           frame?.removeAttribute('data-bsg-frame')
         },
-        nodes: () => ({ root, frame }),
+        nodes: () => ({ root, frame, nav: navNode }),
       }
     }
     /**
@@ -2383,6 +5032,11 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_panelRow"] {
     background-color: var(--dsw-alias-interactive-bg-hover) !important;
   }
 }
+html[data-windows-titlebar] [data-bsg-rail] [class*="_panelGlyph"],
+html[data-windows-titlebar] [data-bsg-rail] [data-sidebar-toggle] {
+  transform-origin: center;
+  will-change: transform;
+}
 html[data-windows-titlebar] [data-bsg-rail] [class*="_panelGlyph"] svg {
   width: 22px !important;
   height: 22px !important;
@@ -2417,8 +5071,12 @@ html[data-windows-titlebar] [data-bsg-rail] [class*="_footArea"] button {
   justify-content: center !important;
 }
 .bsg-layer { position: fixed; overflow: hidden; pointer-events: none; }
+/* Tree guides, leaf dots and title underlines live inside the native scroller's
+   content, so the compositor scrolls them on the exact same frame as rows.
+   They are never redrawn or translated from a scroll event. */
+.bsg-guide-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; contain: paint; }
 .bsg-guide-svg {
-  position: absolute; inset: 0; overflow: visible; pointer-events: none;
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
   color: var(--dsw-alias-label-tertiary); opacity: .58;
 }
 .bsg-guide-svg path {
@@ -2994,6 +5652,150 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
 }
 @keyframes bsg-dialog-out { to { opacity: 0; translate: 0 8px; filter: blur(2px); } }
 @keyframes bsg-mask-out { to { opacity: 0; } }
+/* Random dot-matrix whale watermark: above any page background, below our
+   own overlay surfaces, and completely transparent to pointer input. Its
+   visibility is driven only by the transient canvas dots. */
+canvas.bsg-ambient-whale {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.2;
+  color: var(--dsw-alias-label-primary);
+  filter: grayscale(1);
+}
+/* Scroll-aware expanded panel navigation. Once the host scroll viewport has
+   scrolled the vertical list away from its top, the rail controller marks only
+   the nav. It becomes a sticky row of small 28px icon buttons with 17px glyphs.
+   Its flow height is only 28px plus the normal 8px bottom margin. The workspace
+   section gives up exactly the bar's height, so at the compact scroll end its
+   toolbar sits directly beneath the bar and native inner scrolling continues
+   without any scroll-linked layout writes or feedback. */
+nav[class*="_panelList"][data-bsg-nav-compact] {
+  position: sticky !important;
+  top: 0 !important;
+  align-self: start !important;
+  z-index: 25;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  /* Fixed flow margin. Never derive this from scrollTop: changing height or
+     margin while scrolling would grow scrollHeight and prevent native atEnd. */
+  margin-bottom: 8px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+nav[class*="_panelList"][data-bsg-nav-compact]::-webkit-scrollbar { display: none; }
+/* The workspace/session list is the native vertical scroller for the wide
+   sidebar. Its own content grows inside the scrollport instead of pushing the
+   outer navigation scroller; wheel, touch and middle-button autoscroll all use
+   this single real scroll container. */
+nav[class*="_panelList"] ~ [class*="_regionArea"] [data-sidebar-list-area] {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior-y: contain;
+  max-height: calc(100cqh - 256px) !important;
+}
+nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] [data-sidebar-list-area] {
+  max-height: calc(100cqh - 82px) !important;
+}
+nav[class*="_panelList"] ~ [class*="_regionArea"] [data-sidebar-list-area] [role="tree"] {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: max-content !important;
+  max-height: none !important;
+}
+/* Folding the tall labelled nav frees 174px of vertical space. Keep native scroll
+   stability by reserving the same amount below the compact tree: the inner
+   viewport grows and its content grows equally, so its scroll range and
+   scrollTop survive the layout transition and the gesture never snaps back. */
+nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] [data-sidebar-list-area] [role="tree"]::after {
+  content: '';
+  display: block;
+  flex: 0 0 174px;
+  height: 174px;
+  /* Host sections carry explicit flex order ranks, so an un-ordered spacer
+     would become the first item and open a blank gap above the groups. */
+  order: 2147483647;
+  pointer-events: none;
+}
+nav[class*="_panelList"] ~ [class*="_regionArea"] [data-sidebar-list-area] {
+  scrollbar-width: none;
+}
+nav[class*="_panelList"] ~ [class*="_regionArea"] [data-sidebar-list-area]::-webkit-scrollbar {
+  display: none;
+}
+
+nav[class*="_panelList"][data-bsg-nav-compact] > * {
+  flex: 0 0 28px !important;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  box-sizing: border-box;
+}
+nav[class*="_panelList"][data-bsg-nav-compact] > [class*="_panelEntry"] {
+  border-inline: 0 !important;
+  border-radius: var(--dsw-radius-sm, 6px);
+}
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelRow"] {
+  flex: none !important;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  justify-content: center !important;
+  border-inline: 0 !important;
+  border-radius: var(--dsw-radius-sm, 6px);
+}
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelGlyph"] {
+  width: auto;
+  justify-content: center;
+  will-change: transform;
+}
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelGlyph"] svg {
+  width: 17px !important;
+  height: 17px !important;
+  display: block;
+}
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelTitle"],
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelTrailing"],
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_panelUnpin"] { display: none !important; }
+nav[class*="_panelList"][data-bsg-nav-compact] [class*="_moreAnchor"] {
+  display: flex !important;
+  flex-direction: row !important;
+  justify-content: center;
+}
+/* Keep the workspace section's bottom above the real viewport while the
+   sticky small-icon rail owns its compact height at the top. 100cqh resolves
+   against the host's sized scroll region, exactly like WorkspaceBrowser. */
+nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] {
+  /* Compositor-only pin. While the outer viewport approaches its few-pixel
+     end, the inherited shift rises from 0 to 28px (outer scrollTop - 18), so
+     the toolbar remains 10px below the bar at rest and exactly 28px below it
+     at the compact end. Scrolling the inner workspace list alone also uses
+     this pin without changing any layout height or native scroll position. */
+  transform: translate3d(0, var(--bsg-nav-region-shift, 0px), 0) !important;
+  will-change: transform;
+}
+nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"],
+nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] > * {
+  max-height: calc(100cqh - 28px) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bsg-header, .bsg-header-chevron, .bsg-header-count, .bsg-hint, .bsg-toolbtn, .bsg-create-label, .bsg-headbtn, .bsg-popover { transition: none !important; animation: none !important; }
   .bsg-modal-mask::after, .bsg-modal-dialog { animation: none; }
@@ -3049,7 +5851,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       }
     }
     function createManaged() {
-      return { sections: new Map(), lists: new Map(), rows: new Map() }
+      return { sections: new Map(), lists: new Map(), rows: new Map(), guides: null }
     }
     function rememberSection(managed, element) {
       if (!managed.sections.has(element)) {
@@ -3078,14 +5880,21 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       setIndent(element, original.indent)
       managed.rows.delete(element)
     }
+    function removeGuideLayer(managed) {
+      const guides = managed.guides
+      if (!guides) return
+      guides.layer?.remove?.()
+      managed.guides = null
+    }
     function resetManaged(managed) {
       for (const element of managed.sections.keys()) resetSectionStyles(element, managed)
       managed.sections.clear()
       for (const element of [...managed.rows.keys()]) resetRowIndent(managed, element)
       for (const element of managed.lists.keys()) {
-        for (const property of ['display', 'flexDirection', 'paddingBottom']) setStyle(element, property, '')
+        for (const property of ['display', 'flexDirection', 'paddingBottom', 'position']) setStyle(element, property, '')
       }
       managed.lists.clear()
+      removeGuideLayer(managed)
     }
     function resetRemoved(managed, activeSections, activeLists, activeRows) {
       for (const element of [...managed.sections.keys()]) {
@@ -3099,10 +5908,107 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       }
       for (const element of [...managed.lists.keys()]) {
         if (!activeLists.has(element)) {
-          for (const property of ['display', 'flexDirection', 'paddingBottom']) setStyle(element, property, '')
+          for (const property of ['display', 'flexDirection', 'paddingBottom', 'position']) setStyle(element, property, '')
           managed.lists.delete(element)
+          if (managed.guides?.list === element) removeGuideLayer(managed)
         }
       }
+    }
+    /**
+     * Guides are painted inside the host tree, not in the fixed overlay.
+     * The scroll container therefore moves connectors, dots, underlines and
+     * rows in one native compositor transaction. Coordinates are relative to
+     * the tree's own content box and stay constant while scrolling; only
+     * structural layout changes (reorder, collapse, resize, status) repaint.
+     */
+    function guideLayerFor(managed, list) {
+      const existing = managed.guides
+      if (existing && existing.list === list && existing.layer.parentNode === list) return existing
+      if (existing) removeGuideLayer(managed)
+      const doc = list.ownerDocument ?? (typeof document !== 'undefined' ? document : null)
+      if (!doc || typeof doc.createElement !== 'function' || typeof doc.createElementNS !== 'function'
+        || typeof list.appendChild !== 'function') return null
+      const layer = doc.createElement('div')
+      layer.className = 'bsg-guide-layer'
+      layer.setAttribute('aria-hidden', 'true')
+      const svg = doc.createElementNS(SVG_NS, 'svg')
+      svg.setAttribute('class', 'bsg-guide-svg')
+      svg.setAttribute('aria-hidden', 'true')
+      svg.setAttribute('focusable', 'false')
+      layer.appendChild(svg)
+      list.appendChild(layer)
+      const guides = { list, layer, svg, width: -1, height: -1, paths: null, dots: [], underlines: [] }
+      managed.guides = guides
+      return guides
+    }
+    function paintGuideNodes(managed, list, listRect, guides) {
+      const state = guideLayerFor(managed, list)
+      if (state === null) return false
+      const width = Math.max(0, listRect.width)
+      const height = Math.max(0, listRect.height)
+      if (state.width !== width || state.height !== height) {
+        state.width = width
+        state.height = height
+        state.svg.setAttribute('width', String(width))
+        state.svg.setAttribute('height', String(height))
+        state.svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
+      }
+      const doc = state.svg.ownerDocument
+      const paths = guides.paths ?? []
+      let pathsChanged = state.paths === null || state.paths.length !== paths.length
+      if (!pathsChanged) {
+        for (let index = 0; index < paths.length; index++) {
+          if (state.paths[index] !== paths[index]) { pathsChanged = true; break }
+        }
+      }
+      if (pathsChanged) {
+        while (state.svg.firstChild) state.svg.removeChild(state.svg.firstChild)
+        for (const d of paths) {
+          const path = doc.createElementNS(SVG_NS, 'path')
+          path.setAttribute('d', d)
+          state.svg.appendChild(path)
+        }
+        state.paths = paths.slice()
+      }
+      const dots = guides.dots ?? []
+      while (state.dots.length > dots.length) state.dots.pop().remove()
+      while (state.dots.length < dots.length) {
+        const node = doc.createElement('div')
+        node.setAttribute('aria-hidden', 'true')
+        state.layer.appendChild(node)
+        state.dots.push(node)
+      }
+      for (let index = 0; index < dots.length; index++) {
+        const dot = dots[index]
+        const node = state.dots[index]
+        const className = `bsg-guide-dot${dot.selected ? ' bsg-guide-dot--selected' : ''}`
+        if (node.className !== className) node.className = className
+        const left = `${dot.left}px`
+        const top = `${dot.top}px`
+        if (node.style.left !== left) node.style.left = left
+        if (node.style.top !== top) node.style.top = top
+      }
+      const underlines = guides.underlines ?? []
+      while (state.underlines.length > underlines.length) state.underlines.pop().remove()
+      while (state.underlines.length < underlines.length) {
+        const node = doc.createElement('div')
+        node.setAttribute('aria-hidden', 'true')
+        state.layer.appendChild(node)
+        state.underlines.push(node)
+      }
+      for (let index = 0; index < underlines.length; index++) {
+        const line = underlines[index]
+        const node = state.underlines[index]
+        const className = `bsg-session-underline${line.running ? ' bsg-session-underline--running' : ''}`
+        if (node.className !== className) node.className = className
+        const left = `${line.left}px`
+        const top = `${line.top}px`
+        const widthValue = `${line.width}px`
+        if (node.style.left !== left) node.style.left = left
+        if (node.style.top !== top) node.style.top = top
+        if (node.style.width !== widthValue) node.style.width = widthValue
+      }
+      return true
     }
     function directSessionRows(sectionElement) {
       return [...sectionElement.querySelectorAll('[data-row-key^="session:"]')].filter((row) => {
@@ -3293,6 +6199,10 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       const pb = 16 + TOOLBAR_RESERVE + (trailing.length > 0 ? TRAILING_GAP + trailingHeight : 0)
       setStyle(list, 'display', 'flex')
       setStyle(list, 'flexDirection', 'column')
+      // Containing block for the in-scroller guide layer. Relative positioning
+      // changes no geometry and works whether the host scrolls an ancestor or
+      // the list area itself.
+      setStyle(list, 'position', 'relative')
       setStyle(list, 'paddingBottom', `${pb}px`)
 
       const areaRect = listArea.getBoundingClientRect()
@@ -3319,6 +6229,12 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
       if (clip.width <= 0 || clip.height <= 0 || listRect.width <= 0) return null
       const left = listRect.left - clip.left
       const width = listRect.width
+      // Content origin: rect differences against the tree box are invariant
+      // while any ancestor scrolls, so guides need no scroll event updates.
+      const guideOriginX = listRect.left
+      const guideOriginY = listRect.top
+      const guideOffsetX = listRect.left - clip.left
+      const guideOffsetY = listRect.top - clip.top
       const headers = []
       const hints = []
       const headerFor = (groupId, bandTop, clipTop) => {
@@ -3396,11 +6312,11 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           const icon = iconRectOf(section.header)
           if (workspaceRect === null || icon === null) continue
           children.push({
-            centerY: workspaceRect.top + workspaceRect.height / 2 - clip.top,
-            armEnd: icon.left - clip.left - ROW_GAP,
+            centerY: workspaceRect.top + workspaceRect.height / 2 - guideOriginY,
+            armEnd: icon.left - guideOriginX - ROW_GAP,
           })
         }
-        drawBranches(header.left + 20, header.top + 23 + ROW_GAP, children)
+        drawBranches(header.left - guideOffsetX + 20, header.top - guideOffsetY + 23 + ROW_GAP, children)
       }
       // Workspace -> immediate session children. The native live-status ring
       // (when present) replaces the leaf dot and animates in the same column.
@@ -3408,13 +6324,13 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         if (visibleRect(section.el) === null) continue
         const icon = iconRectOf(section.header)
         if (icon === null) continue
-        const parentX = icon.left + icon.width / 2 - clip.left
-        const startY = icon.bottom - clip.top + ROW_GAP
+        const parentX = icon.left + icon.width / 2 - guideOriginX
+        const startY = icon.bottom - guideOriginY + ROW_GAP
         const children = []
         for (const row of directSessionRows(section.el)) {
           const rect = visibleRect(row)
           if (rect === null) continue
-          const centerY = rect.top + rect.height / 2 - clip.top
+          const centerY = rect.top + rect.height / 2 - guideOriginY
           const { slot, running, selected } = sessionRowSignals(row)
           const title = row.children[1] ?? null
           const titleRect = title === null ? null : visibleRect(title)
@@ -3431,18 +6347,18 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
           }
           const endpoint = leadingRect
           const dotX = endpoint === null && titleRect !== null
-            ? Math.max(idleX, titleRect.left - clip.left - DOT_TEXT_GAP)
+            ? Math.max(idleX, titleRect.left - guideOriginX - DOT_TEXT_GAP)
             : idleX
-          const leftEdge = endpoint !== null ? endpoint.left - clip.left : dotX - 2
+          const leftEdge = endpoint !== null ? endpoint.left - guideOriginX : dotX - 2
           if (endpoint === null) {
             dots.push({ left: dotX, top: centerY, selected })
           }
           const underline = sessionUnderlineGeometry({
             titleRect,
-            clipLeft: clip.left,
-            clipTop: clip.top,
-            clipWidth: clip.width,
-            contentRight: left + width,
+            clipLeft: guideOriginX,
+            clipTop: guideOriginY,
+            clipWidth: width,
+            contentRight: guideOriginX + width,
             rightGap: UNDERLINE_RIGHT_GAP,
             selected,
             running,
@@ -3458,13 +6374,16 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
         width,
         height: TOOLBAR_H,
       }
+      // Paint into the host tree; these nodes travel with native scrolling.
+      const guides = { paths, dots, underlines }
+      paintGuideNodes(managed, list, listRect, guides)
       return {
         clip: { left: clip.left, top: clip.top, width: clip.width, height: clip.height },
         contentLeft: left,
         contentWidth: width,
         headers,
         hints,
-        guides: { paths, dots, underlines },
+        guides,
         toolbar,
       }
     }
@@ -4631,28 +7550,9 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
                 width: layout.clip.width, height: layout.clip.height,
               },
             },
-            (layout.guides?.paths?.length ?? 0) > 0
-              ? h('svg', {
-                key: 'guide-paths',
-                className: 'bsg-guide-svg',
-                width: layout.clip.width,
-                height: layout.clip.height,
-                viewBox: `0 0 ${layout.clip.width} ${layout.clip.height}`,
-                'aria-hidden': true,
-              }, layout.guides.paths.map((d, index) => h('path', { key: index, d })))
-              : null,
-            (layout.guides?.dots ?? []).map((dot, index) => h('div', {
-              key: `guide-dot:${index}`,
-              className: `bsg-guide-dot${dot.selected ? ' bsg-guide-dot--selected' : ''}`,
-              'aria-hidden': true,
-              style: { left: dot.left, top: dot.top },
-            })),
-            (layout.guides?.underlines ?? []).map((line, index) => h('div', {
-              key: `session-underline:${index}`,
-              className: `bsg-session-underline${line.running ? ' bsg-session-underline--running' : ''}`,
-              'aria-hidden': true,
-              style: { left: line.left, top: line.top, width: line.width },
-            })),
+            // Guides, leaf dots and title underlines are painted inside the
+            // native scrolling tree by paintGuideNodes; only fixed-position
+            // controls belong in this overlay.
             layout.hints.map(hint => {
               const currentDrag = drag
               const canDrop = currentDrag !== null && currentDrag.groupId !== hint.groupId
@@ -4833,11 +7733,323 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
     // ---------------------------------------------------------------------
     // Plugin activation
     // ---------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // Ambient random dot-matrix whale: the official breach animation as a
+    // transient, click-through background layer over any DSH page. This uses
+    // only the dotted atlas renderer, never the character fill, and never
+    // replaces or hides the host's own home decoration.
+    // Renderer adapted from @deepseek-ai/dsh-client-ui-brand-official (MIT).
+    // ---------------------------------------------------------------------
+    const AMBIENT_WHALE_ATLAS = Object.freeze({ width: 192, height: 108, columns: 12, frames: 137 })
+    const AMBIENT_WHALE_ARTWORK = Object.freeze({
+      assetUrl: 'plugins/@moyuer233/dsh-ui-enhance/assets/breach-atlas-43c5305a3d4d.webp',
+      activeOpacity: 0.65,
+      frameRate: 24,
+      durationMs: 5700,
+      firstMinDelayMs: 2200,
+      firstMaxDelayMs: 6500,
+      minDelayMs: 7000,
+      maxDelayMs: 24000,
+      minScale: 0.62,
+      maxScale: 1,
+      minX: 0.24,
+      maxX: 0.76,
+      minY: 0.24,
+      maxY: 0.78,
+    })
+
+    function ambientWhaleUnit(rng = Math.random) {
+      const value = Number(rng())
+      if (!Number.isFinite(value)) return 0.5
+      return Math.min(1 - 1e-12, Math.max(0, value))
+    }
+
+    /** Pick an independent random anchor and scale for one ambient breach. */
+    function ambientWhalePlacement(rng = Math.random, artwork = AMBIENT_WHALE_ARTWORK) {
+      const p = () => ambientWhaleUnit(rng)
+      return {
+        x: artwork.minX + (artwork.maxX - artwork.minX) * p(),
+        y: artwork.minY + (artwork.maxY - artwork.minY) * p(),
+        scale: artwork.minScale + (artwork.maxScale - artwork.minScale) * p(),
+      }
+    }
+
+    /** Random idle time before the next breach; the first one arrives sooner. */
+    function ambientWhaleDelay(rng = Math.random, first = false, artwork = AMBIENT_WHALE_ARTWORK) {
+      const min = first ? artwork.firstMinDelayMs : artwork.minDelayMs
+      const max = first ? artwork.firstMaxDelayMs : artwork.maxDelayMs
+      return Math.round(min + (max - min) * ambientWhaleUnit(rng))
+    }
+
+    /**
+     * Install the random dot-matrix whale over the whole app.
+     * Only one breach plays at a time, with a fresh random delay, position and
+     * size after each. The layer never accepts pointer input, never runs while
+     * the document is hidden, and is disabled under prefers-reduced-motion.
+     */
+    function installAmbientWhale(win, overrides = {}) {
+      const noop = { dispose() {}, nodes: () => ({ canvas: null }) }
+      if (!win || !win.document || !win.document.body || typeof win.requestAnimationFrame !== 'function'
+        || typeof win.cancelAnimationFrame !== 'function' || typeof win.setTimeout !== 'function') return noop
+      const doc = win.document
+      const artwork = { ...AMBIENT_WHALE_ARTWORK, ...overrides }
+      const atlas = AMBIENT_WHALE_ATLAS
+      const rng = typeof artwork.rng === 'function' ? artwork.rng : Math.random
+      const media = typeof win.matchMedia === 'function' ? win.matchMedia('(prefers-reduced-motion: reduce)') : null
+      const canvas = doc.createElement('canvas')
+      canvas.className = 'bsg-ambient-whale'
+      canvas.setAttribute('data-bsg-ambient-whale', '')
+      canvas.setAttribute('aria-hidden', 'true')
+      doc.body.appendChild(canvas)
+      let ctx = canvas.getContext('2d')
+      let disposed = false
+      let failed = false
+      let loading = false
+      let pending = false
+      let playing = false
+      let armTimer = 0
+      let rafId = 0
+      let image
+      let pixels
+      let started
+      let lastPaint = -Infinity
+      let placement = null
+      let viewportWidth = 0
+      let viewportHeight = 0
+      const reducedMotion = () => media?.matches === true
+      const canPlay = () => !disposed && !failed && !playing && !reducedMotion() && doc.hidden !== true
+      function warn(error) {
+        try { win.console?.warn?.('UI enhance: ambient whale unavailable; the rest of the UI remains usable.', error) } catch { /* logging must not break UI */ }
+      }
+      function clearCanvas() {
+        if (ctx !== null && viewportWidth > 0 && viewportHeight > 0) ctx.clearRect(0, 0, viewportWidth, viewportHeight)
+      }
+      function cancelTimer() {
+        if (armTimer !== 0) { win.clearTimeout(armTimer); armTimer = 0 }
+      }
+      function cancelFrame() {
+        if (rafId !== 0) { win.cancelAnimationFrame(rafId); rafId = 0 }
+      }
+      function fail(error) {
+        if (failed || disposed) return
+        failed = true
+        cancelTimer()
+        cancelFrame()
+        playing = false
+        loading = false
+        pending = false
+        clearCanvas()
+        warn(error)
+      }
+      function fitCanvas() {
+        const width = Math.max(0, Number(win.innerWidth) || Number(doc.documentElement?.clientWidth) || 0)
+        const height = Math.max(0, Number(win.innerHeight) || Number(doc.documentElement?.clientHeight) || 0)
+        if (!(width > 0 && height > 0)) return false
+        viewportWidth = width
+        viewportHeight = height
+        const dpr = Math.min(win.devicePixelRatio || 1, 2)
+        canvas.width = Math.round(width * dpr)
+        canvas.height = Math.round(height * dpr)
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.fillStyle = win.getComputedStyle(canvas).color
+        return true
+      }
+      function setGeometry() {
+        const width = Math.max(viewportWidth, 1)
+        const height = Math.max(viewportHeight, 1)
+        const fullSize = Math.min(Math.max(width * 0.94, 720), height * 1.6, 1120) * 1.12
+        const sceneWidth = fullSize * placement.scale
+        const sceneHeight = sceneWidth * atlas.height / atlas.width
+        return {
+          sceneWidth,
+          left: placement.x * width - sceneWidth / 2,
+          top: placement.y * height - sceneHeight / 2,
+          cell: sceneWidth / atlas.width,
+        }
+      }
+      function paintDots(now) {
+        if (ctx === null || pixels === undefined) return true
+        const progress = (now - started) / artwork.durationMs
+        if (progress >= 1 || progress < 0) { clearCanvas(); return true }
+        const index = Math.min(atlas.frames - 1, Math.floor(progress * atlas.frames))
+        const offsetX = (index % atlas.columns) * atlas.width
+        const offsetY = Math.floor(index / atlas.columns) * atlas.height
+        const stride = atlas.width * atlas.columns
+        const fade = Math.min(1, progress * 15, (1 - progress) * 10)
+        const { left, top, cell } = setGeometry()
+        clearCanvas()
+        ctx.fillStyle = win.getComputedStyle(canvas).color
+        for (let y = 0; y < atlas.height; y++) {
+          for (let x = 0; x < atlas.width; x++) {
+            const offset = ((offsetY + y) * stride + offsetX + x) * 4
+            const alpha = pixels[offset + 1] / 255
+            if (alpha < 0.015) continue
+            const radius = pixels[offset] / 255 * cell
+            if (radius <= 0) continue
+            ctx.globalAlpha = alpha * artwork.activeOpacity * fade * 0.8
+            ctx.beginPath()
+            ctx.arc(left + (x + 0.5) * cell, top + (y + 0.5) * cell, radius, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+        ctx.globalAlpha = 1
+        return false
+      }
+      function nextDelay(first) {
+        const delay = ambientWhaleDelay(rng, first, artwork)
+        return Math.max(0, Math.min(2147483000, delay))
+      }
+      function scheduleNext(first = false) {
+        cancelTimer()
+        if (!canPlay() || loading) return
+        armTimer = win.setTimeout(() => { armTimer = 0; requestPlay() }, nextDelay(first))
+      }
+      function finishPlayback() {
+        cancelFrame()
+        playing = false
+        started = undefined
+        lastPaint = -Infinity
+        clearCanvas()
+        scheduleNext(false)
+      }
+      function tick(now) {
+        rafId = 0
+        if (!playing || disposed || failed || doc.hidden === true) return
+        if (started === undefined) started = now
+        if (now - lastPaint + 0.5 >= 1000 / artwork.frameRate) {
+          lastPaint = now
+          if (paintDots(now)) { finishPlayback(); return }
+        }
+        rafId = win.requestAnimationFrame(tick)
+      }
+      function beginPlayback() {
+        if (!canPlay() || ctx === null) return
+        if (!fitCanvas()) { scheduleNext(false); return }
+        placement = ambientWhalePlacement(rng, artwork)
+        playing = true
+        started = undefined
+        lastPaint = -Infinity
+        rafId = win.requestAnimationFrame(tick)
+      }
+      function loadAtlas() {
+        loading = true
+        pending = true
+        const im = typeof win.Image === 'function' ? new win.Image() : doc.createElement('img')
+        image = im
+        im.onload = () => {
+          if (disposed || failed || image !== im) return
+          const surface = doc.createElement('canvas')
+          surface.width = im.naturalWidth
+          surface.height = im.naturalHeight
+          try {
+            if (surface.width !== atlas.width * atlas.columns
+              || surface.height !== atlas.height * Math.ceil(atlas.frames / atlas.columns)) {
+              throw new Error('Whale atlas dimensions do not match its frame geometry')
+            }
+            const reader = surface.getContext('2d')
+            if (reader === null || reader === undefined) throw new Error('Whale atlas Canvas unavailable')
+            reader.drawImage(im, 0, 0)
+            pixels = reader.getImageData(0, 0, surface.width, surface.height).data
+          } catch (error) {
+            image = undefined
+            loading = false
+            pending = false
+            fail(error)
+            return
+          } finally {
+            surface.width = 0
+            surface.height = 0
+          }
+          image = undefined
+          loading = false
+          im.onload = im.onerror = null
+          im.removeAttribute?.('src')
+          const wanted = pending
+          pending = false
+          if (wanted && canPlay()) beginPlayback()
+        }
+        im.onerror = () => {
+          if (disposed || image !== im) return
+          image = undefined
+          fail(new Error('Whale atlas could not be decoded'))
+        }
+        im.src = artwork.assetUrl
+      }
+      function requestPlay() {
+        armTimer = 0
+        if (!canPlay()) return
+        if (pixels === undefined) {
+          if (!loading) loadAtlas()
+          return
+        }
+        beginPlayback()
+      }
+      function onVisibilityChange() {
+        if (doc.hidden === true) {
+          cancelTimer()
+          cancelFrame()
+          if (playing) {
+            playing = false
+            started = undefined
+            lastPaint = -Infinity
+            clearCanvas()
+          }
+        } else if (!playing && !loading) scheduleNext(false)
+      }
+      function onMotionChange() {
+        cancelFrame()
+        cancelTimer()
+        if (reducedMotion()) {
+          playing = false
+          pending = false
+          started = undefined
+          clearCanvas()
+        } else if (!loading) scheduleNext(true)
+      }
+      function onResize() {
+        if (playing && ctx !== null) fitCanvas()
+      }
+      doc.addEventListener?.('visibilitychange', onVisibilityChange)
+      win.addEventListener?.('resize', onResize)
+      media?.addEventListener?.('change', onMotionChange)
+      if (ctx === null || ctx === undefined) {
+        ctx = null
+        fail(new Error('Canvas 2D unavailable'))
+      } else if (!reducedMotion() && doc.hidden !== true) {
+        scheduleNext(true)
+      }
+      return {
+        dispose() {
+          if (disposed) return
+          disposed = true
+          cancelTimer()
+          cancelFrame()
+          doc.removeEventListener?.('visibilitychange', onVisibilityChange)
+          win.removeEventListener?.('resize', onResize)
+          media?.removeEventListener?.('change', onMotionChange)
+          if (image) {
+            image.onload = image.onerror = null
+            try { image.removeAttribute?.('src') } catch { /* already discarded */ }
+          }
+          image = undefined
+          pixels = undefined
+          ctx = null
+          canvas.parentNode?.removeChild(canvas)
+        },
+        nodes: () => ({ canvas: disposed ? null : canvas }),
+      }
+    }
+
     const inject = ['slots', 'workspaces', 'contextMenus', 'locale', 'layout']
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'bettersidebar-groups: dictionaries')
       const t = ctx.locale.bind(NS)
+      try {
+        installIntegratedMonitor(ctx)
+      } catch (error) {
+        console.warn('ui-enhance: integrated DeepSeek monitor failed to initialize:', error)
+      }
       const storage = (() => {
         try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
       })()
@@ -5103,6 +8315,10 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
       }, createOverlayComponent(ctx, store, t, sessionDeleteDialog)))
 
       ctx.effect(() => {
+        const whale = installAmbientWhale(window)
+        return () => whale.dispose()
+      }, 'bettersidebar-groups: ambient random dot-matrix whale')
+      ctx.effect(() => {
         const floating = installFloatingSessionPanel(window)
         return () => floating.dispose()
       }, 'bettersidebar-groups: floating session panel')
@@ -5165,7 +8381,17 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         popupOriginFor,
         isPanelNavigationTarget,
         installSidebarRail,
+        PANEL_NAV_LAYOUT,
+        RAIL_MOTION,
+        railGlyphKeyframes,
         installFloatingSessionPanel,
+        createIntegratedMonitorPlugin,
+        installIntegratedMonitor,
+        installAmbientWhale,
+        ambientWhalePlacement,
+        ambientWhaleDelay,
+        AMBIENT_WHALE_ARTWORK,
+        AMBIENT_WHALE_ATLAS,
         installExitChoreography,
         installDirectionalMotion,
         installSettingsTransitions,
@@ -5187,6 +8413,7 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         setRowIndent,
         resetRowIndent,
         resetManaged,
+        paintGuideNodes,
         directOverflowButtons,
         text,
         zh,
