@@ -107,3 +107,7 @@ npm pack --dry-run
 本项目采用 **MIT License**，版权归 moyuer233 所有。完整条款见 [LICENSE](LICENSE)。
 
 DSH（DeepSeek Harness）名称、界面与商标归其权利人所有；本插件为非官方扩展，与 DeepSeek 无隶属或背书关系。
+
+## 收录授权
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
