@@ -30,7 +30,7 @@
 
 **DSH 界面增强**（`@moyuer233/dsh-ui-enhance`）是面向 DeepSeek Harness 的本地界面增强插件，原名「更好的侧边栏」。它把工作区分组、可折叠图标栏、自适应小图标导航、悬浮会话面板、全页随机点阵鲸鱼、克制的滑移动效、流式墨迹渐入，以及 DeepSeek 余额与用量监控收进同一个插件。所有自有功能开关和余额设置都集中在右侧栏的「界面增强设置」标签页。
 
-## 🖼️ 界面示意
+---
 
 <p align="center">
   <a href="docs/assets/showcase.png" title="点击查看 2240 × 11050 高清原图">
@@ -38,11 +38,11 @@
   </a>
 </p>
 
-<p align="center"><sub><b>一张图看懂界面细节</b> · 点击图片查看 2240 × 11050 高清原图 · 示意数据均为虚构，画面依据插件源码与 DSH 主题参数离线渲染</sub></p>
+<p align="center"><sub><b>文字渐入特效在工作步骤展示为“详细”时可取得最佳显示效果</sub></p>
 
 ## 安装
 
-当前版本 `2.6.1`（本地开发版），npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
+当前版本 `2.6.1`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
 
 ```bash
 # 从 npm 安装（推荐）
