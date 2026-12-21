@@ -20,7 +20,7 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, ENHANCE_VERSION, ENHANCE_REPO_URL, ENHANCE_FEEDBACK_URL, FEATURE_DEFS, FEATURE_STORAGE_KEY, normalizeHostLocale, featureEnabled, setFeatureEnabled, openEnhanceSettings, installEnhanceRightSidebar, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, ENHANCE_VERSION, ENHANCE_REPO_URL, ENHANCE_FEEDBACK_URL, FEATURE_DEFS, FEATURE_STORAGE_KEY, normalizeHostLocale, featureEnabled, setFeatureEnabled, openEnhanceSettings, installEnhanceRightSidebar, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, installLiveSubagentSteps, subagentStepFromEntries, subagentToolStep, compactLiveStep, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, paintGuideNodes, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
 } = plugin.__test
 
@@ -1603,5 +1603,135 @@ assert.match(SOURCE, /if \(embedded \|\| !features\.monitor \|\| !cfg\.lowBalanc
 assert.match(CSS_TEXT, /\.bsg-rs-switch:has\(input:checked\)\s*\{[^}]*background:\s*var\(--dsw-alias-state-business-primary/)
 assert.doesNotMatch(SOURCE, /包括显示项、侧栏项目、语言/)
 assert.doesNotMatch(CSS_TEXT.match(/\.bsg-rs-switch:has\(input:checked\)\s*\{([^}]*)\}/)?.[1] || '', /--dsw-alias-brand-primary/)
+
+// Live activity labels: running subagents stream their newest real step over the
+// native row name; completed/idle rows and hovering keep the native name intact.
+const transientChunk = chunk => ({ type: 'transient', event: { type: 'assistant/live-chunk', data: { attemptId: 'a1', chunk } } })
+const durableEvent = (type, data = {}) => ({ type: 'event', event: { type, data } })
+assert.equal(subagentStepFromEntries([], { locale: 'zh' }), null)
+assert.equal(subagentStepFromEntries([durableEvent('turn/start'), durableEvent('turn/end')], { locale: 'zh' }), null)
+assert.equal(subagentStepFromEntries([durableEvent('turn/start')], { locale: 'zh' }), '思考中…')
+const liveReasoning = [
+  durableEvent('tool/result'), transientChunk({ type: 'block-start', index: 0, blockType: 'reasoning' }),
+  transientChunk({ type: 'reasoning-delta', index: 0, text: '先检查 ' }), transientChunk({ type: 'reasoning-delta', index: 0, text: '面板渲染' }),
+]
+assert.equal(subagentStepFromEntries(liveReasoning, { locale: 'zh' }), '思考 · 先检查 面板渲染')
+assert.equal(subagentStepFromEntries(liveReasoning, { locale: 'en-US' }), 'Thinking · 先检查 面板渲染')
+const liveOutput = [...liveReasoning, transientChunk({ type: 'block-start', index: 1, blockType: 'text' }), transientChunk({ type: 'text-delta', index: 1, text: '正在写入结果' })]
+assert.equal(subagentStepFromEntries(liveOutput, { locale: 'zh' }), '输出 · 正在写入结果')
+assert.equal(subagentStepFromEntries([transientChunk({ type: 'block-start', index: 0, blockType: 'text' })], { locale: 'en' }), 'Thinking…')
+assert.equal(subagentStepFromEntries([durableEvent('tool/call', { name: 'read_file', arguments: '{"path":"src/client.js"}' })], { locale: 'zh' }), '读取文件 · src/client.js')
+assert.equal(subagentToolStep('run_code', '{"code":"secret body"}', 'zh'), '运行命令')
+assert.equal(subagentToolStep('cua_run_code', '{"code":"x"}', 'en'), 'Using computer')
+assert.equal(subagentToolStep('custom_tool', '{}', 'en'), 'custom tool')
+assert.equal(subagentStepFromEntries([durableEvent('tool/result'), durableEvent('tool/call', { name: 'run_code', arguments: '{}' })], { locale: 'en' }), 'Running command')
+const durableReasoning = durableEvent('assistant/message', { message: { role: 'assistant', content: [{ type: 'reasoning', text: '完整思考内容' }] } })
+assert.equal(subagentStepFromEntries([durableEvent('turn/start'), durableReasoning], { locale: 'zh' }), '思考 · 完整思考内容')
+const durableAnswerAndCall = durableEvent('assistant/message', { message: { role: 'assistant', content: [{ type: 'reasoning', text: '想' }, { type: 'tool-call', name: 'bash', arguments: '{"command":"git status"}' }] } })
+assert.equal(subagentStepFromEntries([durableReasoning, durableAnswerAndCall], { locale: 'zh' }), '运行命令 · git status')
+const liveTool = [transientChunk({ type: 'block-start', index: 2, blockType: 'tool-call' }), transientChunk({ type: 'tool-call-delta', index: 2, id: 'c1', name: 'write_file', argumentsDelta: '{"path":"a.txt"' })]
+assert.equal(subagentStepFromEntries(liveTool, { locale: 'zh' }), '写入文件')
+assert.equal(compactLiveStep('  第一行\n\t第二行  ', 100), '第一行 第二行')
+const compactTail = compactLiveStep('😀'.repeat(60) + '实时输出', 20)
+assert.equal(compactTail.startsWith('…'), true)
+assert.equal(/^[\uDC00-\uDFFF]/.test(compactTail.slice(1)), false)
+assert.equal(compactTail.includes('实时输出'), true)
+
+// DOM overlay is attribute-only: React's native text node stays untouched.
+const liveBody = new FakeElement(['body'])
+liveBody.markConnected(true)
+const liveSection = new FakeElement([], { 'data-session-panel-activities': 'subagents' })
+const liveRow = new FakeElement([], { 'data-activity-row': 'child-session-1', 'data-activity-status': 'running' })
+const liveText = new FakeElement([], { 'data-activity-text': '' })
+liveText.textContent = '研究员'
+liveRow.appendChild(liveText)
+liveSection.appendChild(liveRow)
+liveBody.appendChild(liveSection)
+liveBody.querySelectorAll = selector => selector === '[data-session-panel-activities="subagents"] [data-activity-row]' ? [liveRow] : []
+liveRow.querySelectorAll = selector => selector === '[data-activity-text]' ? [liveText] : []
+let liveQueue = []
+let liveNextId = 1
+const liveWin = {
+  document: { body: liveBody, querySelectorAll: selector => liveBody.querySelectorAll(selector) },
+  MutationObserver: FakeMutationObserver,
+  requestAnimationFrame: callback => { liveQueue.push(callback); return liveNextId++ },
+  cancelAnimationFrame: () => {},
+}
+const liveSync = () => { const jobs = liveQueue; liveQueue = []; for (const job of jobs) job() }
+const references = []
+const makeLiveReference = id => {
+  const listeners = new Set()
+  let snapshot = { entries: [] }
+  const reference = {
+    id, released: 0,
+    ready: Promise.resolve(),
+    binding: { eventSource: {
+      getSnapshot: () => snapshot,
+      subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
+    } },
+    push(entries) { snapshot = { entries }; for (const listener of [...listeners]) listener() },
+    release() { reference.released += 1; listeners.clear() },
+  }
+  references.push(reference)
+  return reference
+}
+const liveRetains = []
+const liveSessions = { retain(id, options) { const ref = makeLiveReference(id); liveRetains.push({ id, source: options.source, ref }); return ref } }
+let liveLocale = 'zh'
+const liveSteps = installLiveSubagentSteps(liveWin, { sessions: liveSessions, getLocale: () => liveLocale })
+assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
+assert.equal(liveText.textContent, '研究员')
+assert.equal(liveRetains.length, 1)
+assert.equal(liveRetains[0].id, 'child-session-1')
+assert.ok(liveRetains[0].source.includes('ui-enhance'))
+await Promise.resolve(); await Promise.resolve()
+references[0].push(liveReasoning)
+assert.equal(liveText.getAttribute('data-bsg-live-step'), '思考 · 先检查 面板渲染')
+assert.equal(liveText.textContent, '研究员', 'native name remains untouched for hover and accessibility')
+references[0].push(liveOutput)
+assert.equal(liveText.getAttribute('data-bsg-live-step'), '输出 · 正在写入结果')
+// Finishing work returns the native name immediately and releases the live session.
+liveRow.setAttribute('data-activity-status', 'done')
+liveSync()
+assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
+assert.equal(references[0].released, 1)
+assert.equal(liveRetains.length, 1)
+// Another running turn reattaches once and streams again.
+liveRow.setAttribute('data-activity-status', 'running')
+liveSync()
+await Promise.resolve(); await Promise.resolve()
+assert.equal(liveRetains.length, 2)
+references[1].push(liveTool)
+assert.equal(liveText.getAttribute('data-bsg-live-step'), '写入文件')
+// Locale refresh relabels the same live step without reopening the subagent.
+liveLocale = 'en'
+liveSteps.refresh()
+assert.equal(liveText.getAttribute('data-bsg-live-step'), 'Writing file')
+liveRow.setAttribute('data-activity-status', 'inactive')
+liveSync()
+assert.equal(references[1].released, 1)
+assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
+liveSteps.dispose()
+assert.equal(liveBody.observers.length, 0)
+assert.equal(liveRow.observers.length, 0)
+
+// CSS scope: only running computer-use names shimmer; subagent overlay is
+// hidden on row hover and non-running rows never match either live effect.
+const activityCss = CSS_TEXT.slice(CSS_TEXT.indexOf('[data-session-panel-activities="subagents"]'))
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\[data-bsg-live-step\]\s*\{[^}]*color:\s*transparent/s)
+assert.match(activityCss, /\[data-bsg-live-step\]::after\s*\{[^}]*content:\s*attr\(data-bsg-live-step\)/s)
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-step\]::after\s*\{[^}]*content:\s*none/s)
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-step\]\s*\{[^}]*color:\s*inherit/s)
+const cuaShimmer = CSS_TEXT.match(/\[data-session-panel-activities="computer-use-apps"\] \[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\s*\{([^}]*)\}/s)?.[1] || ''
+assert.match(cuaShimmer, /background-clip:\s*text/)
+assert.match(cuaShimmer, /animation:\s*bsg-cua-name-sweep 2\.1s linear infinite/)
+const cuaCssRules = CSS_TEXT.split('}').filter(rule => /bsg-cua-name-sweep|computer-use-apps/.test(rule))
+assert.ok(cuaCssRules.length >= 1)
+for (const rule of CSS_TEXT.match(/\[[^\]]*computer-use-apps[^\]]*\]|[^{}]*computer-use-apps[^{}]*\{/g) || []) {
+  assert.match(rule + '}', /data-activity-status="running"/)
+}
+assert.doesNotMatch(CSS_TEXT, /data-session-panel-activities="computer-use-apps"[^{]*\[data-bsg-live-step\]/)
+// The sweep lives inside the no-preference motion media, so reduced motion keeps plain text.
+assert.ok(CSS_TEXT.indexOf('@media (prefers-reduced-motion: no-preference)') < CSS_TEXT.indexOf('computer-use-apps'))
 unsubscribe()
 console.log('client model tests passed:', notifications, 'store notifications')

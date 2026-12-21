@@ -3670,6 +3670,289 @@ var module = { exports: {} };
         },
       }
     }
+    // Live activity labels: running subagent rows show their latest real work
+    // step over the native name; the native React text node is never mutated.
+    const SUBAGENT_PROGRESS_SOURCE = 'ui-enhance-activity-progress'
+    const SUBAGENT_STEP_MAX = 104
+    const SUBAGENT_TOOL_LABELS = Object.freeze({
+      run_code: ['运行命令', 'Running command'], bash: ['运行命令', 'Running command'], shell: ['运行命令', 'Running command'],
+      terminal: ['运行命令', 'Running command'], exec: ['运行命令', 'Running command'],
+      cua_run_code: ['操作电脑', 'Using computer'], cua: ['操作电脑', 'Using computer'],
+      read_file: ['读取文件', 'Reading file'], read: ['读取文件', 'Reading file'], view_file: ['读取文件', 'Reading file'],
+      write_file: ['写入文件', 'Writing file'], write: ['写入文件', 'Writing file'], create_file: ['写入文件', 'Writing file'],
+      edit_file: ['编辑文件', 'Editing file'], edit: ['编辑文件', 'Editing file'], apply_patch: ['编辑文件', 'Editing file'], patch: ['编辑文件', 'Editing file'],
+      search: ['搜索', 'Searching'], grep: ['搜索', 'Searching'], find: ['搜索', 'Searching'], glob: ['搜索', 'Searching'],
+      web_search: ['搜索网页', 'Searching the web'], web_fetch: ['读取网页', 'Reading a web page'],
+      list_files: ['查看目录', 'Listing files'], list_dir: ['查看目录', 'Listing files'], delete_file: ['删除文件', 'Deleting file'],
+      todo_write: ['更新待办', 'Updating tasks'], todo: ['更新待办', 'Updating tasks'], ask_user_question: ['等待确认', 'Waiting for input'],
+      use_skill: ['调用技能', 'Using a skill'], skill: ['调用技能', 'Using a skill'], subagent: ['子智能体', 'Subagent'], spawn_agent: ['子智能体', 'Subagent'],
+    })
+    const normalizeStepLocale = (value) => /^en(?:[-_]|$)/i.test(String(value || '')) ? 'en' : 'zh'
+    const stepCopy = (locale) => locale === 'en'
+      ? { reasoning: 'Thinking', output: 'Output', pending: 'Thinking…', tool: 'Tool call' }
+      : { reasoning: '思考', output: '输出', pending: '思考中…', tool: '调用工具' }
+    /** Collapse live text to one line and keep its newest tail within a bounded attribute. */
+    function compactLiveStep(value, max = SUBAGENT_STEP_MAX) {
+      const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim()
+      if (text.length <= max) return text
+      let tail = text.slice(-max)
+      const first = tail.charCodeAt(0)
+      if (first >= 0xDC00 && first <= 0xDFFF) tail = tail.slice(1)
+      return '…' + tail.trimStart()
+    }
+    /** A short, safe argument hint for a tool step. Code/script bodies are intentionally omitted. */
+    function toolStepHint(raw) {
+      let value = raw
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim()
+        if (trimmed === '') return ''
+        if (/^[\[{]/.test(trimmed)) {
+          try { value = JSON.parse(trimmed) } catch { return '' }
+        } else value = trimmed
+      }
+      if (typeof value === 'string') return compactLiveStep(value, 36)
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return ''
+      for (const key of ['description', 'title', 'query', 'pattern', 'url', 'file_path', 'path', 'target', 'command', 'cmd', 'text', 'prompt']) {
+        const candidate = value[key]
+        if (typeof candidate === 'string' && candidate.trim() !== '') return compactLiveStep(candidate, 36)
+      }
+      return ''
+    }
+    /** Human-readable tool label with an optional concise target; unknown tools keep their name. */
+    function subagentToolStep(name, argumentsRaw, locale = 'zh') {
+      const language = normalizeStepLocale(locale)
+      const rawName = String(name == null ? '' : name).trim()
+      const known = SUBAGENT_TOOL_LABELS[rawName] || SUBAGENT_TOOL_LABELS[rawName.toLowerCase()]
+      const label = known ? known[language === 'en' ? 1 : 0] : (rawName.replace(/[_-]+/g, ' ').trim() || stepCopy(language).tool)
+      const hint = toolStepHint(argumentsRaw)
+      return hint === '' ? label : label + ' · ' + hint
+    }
+    function liveBlockState(block) {
+      if (!block || typeof block !== 'object') return null
+      if (block.type === 'reasoning') return { type: 'reasoning', text: String(block.text == null ? '' : block.text) }
+      if (block.type === 'text') return { type: 'text', text: String(block.text == null ? '' : block.text) }
+      if (block.type === 'tool-call') return { type: 'tool-call', name: String(block.name == null ? '' : block.name), args: String(block.arguments == null ? '' : block.arguments) }
+      return null
+    }
+    function liveChunkBlocks(transients) {
+      const blocks = new Map()
+      for (const entry of transients) {
+        if (!entry || entry.type !== 'transient' || entry.event?.type !== 'assistant/live-chunk') continue
+        const chunk = entry.event.data?.chunk
+        if (!chunk || typeof chunk.type !== 'string') continue
+        const index = Number.isFinite(chunk.index) ? chunk.index : 0
+        let block = blocks.get(index)
+        if (chunk.type === 'block-start') {
+          blocks.set(index, { type: String(chunk.blockType || 'text'), text: '', name: '', args: '' })
+          continue
+        }
+        if (chunk.type === 'reasoning-delta' || chunk.type === 'text-delta') {
+          const type = chunk.type === 'reasoning-delta' ? 'reasoning' : 'text'
+          if (!block || block.type !== type) { block = { type, text: '', name: '', args: '' }; blocks.set(index, block) }
+          block.text += String(chunk.text == null ? '' : chunk.text)
+          continue
+        }
+        if (chunk.type === 'tool-call-delta') {
+          if (!block || block.type !== 'tool-call') { block = { type: 'tool-call', text: '', name: '', args: '' }; blocks.set(index, block) }
+          if (typeof chunk.name === 'string' && chunk.name !== '') block.name = chunk.name
+          block.args += String(chunk.argumentsDelta == null ? '' : chunk.argumentsDelta)
+          continue
+        }
+        if (chunk.type === 'block-end') {
+          const settled = liveBlockState(chunk.block)
+          if (settled) blocks.set(index, { text: '', name: '', args: '', ...settled })
+        }
+      }
+      return [...blocks.values()]
+    }
+    function liveStepFromBlocks(blocks, language) {
+      const copy = stepCopy(language)
+      for (let index = blocks.length - 1; index >= 0; index -= 1) {
+        const block = blocks[index]
+        if (!block) continue
+        if (block.type === 'reasoning') {
+          const text = compactLiveStep(block.text)
+          if (text !== '') return copy.reasoning + ' · ' + text
+        } else if (block.type === 'text') {
+          const text = compactLiveStep(block.text)
+          if (text !== '') return copy.output + ' · ' + text
+        } else if (block.type === 'tool-call' && block.name) {
+          return subagentToolStep(block.name, block.args, language)
+        }
+      }
+      return ''
+    }
+    /**
+     * Derive the newest visible work step from one subagent event window.
+     * Trailing client-only chunks stream reasoning/text/tool arguments live;
+     * durable assistant messages and tool calls cover the pauses between steps.
+     * A finished turn or empty history yields null so the native name stays.
+     */
+    function subagentStepFromEntries(entries, options = {}) {
+      if (!Array.isArray(entries) || entries.length === 0) return null
+      const language = normalizeStepLocale(options.locale)
+      const copy = stepCopy(language)
+      let index = entries.length - 1
+      const transients = []
+      while (index >= 0 && entries[index]?.type === 'transient') {
+        transients.push(entries[index])
+        index -= 1
+      }
+      if (transients.length > 0) {
+        const live = liveStepFromBlocks(liveChunkBlocks(transients.reverse()), language)
+        return live === '' ? copy.pending : live
+      }
+      for (; index >= 0; index -= 1) {
+        const item = entries[index]
+        if (!item || item.type !== 'event') continue
+        const event = item.event
+        if (!event || typeof event.type !== 'string') continue
+        if (event.type === 'assistant/message') {
+          const content = event.data?.message?.content
+          const blocks = Array.isArray(content) ? content.map(liveBlockState).filter(Boolean) : []
+          const label = liveStepFromBlocks(blocks, language)
+          if (label !== '') return label
+          continue
+        }
+        if (event.type === 'tool/call') {
+          const label = subagentToolStep(event.data?.name, event.data?.arguments, language)
+          if (label !== '') return label
+          continue
+        }
+        if (event.type === 'tool/result' || event.type === 'step/end') continue
+        if (event.type === 'turn/end') return null
+        if (event.type === 'assistant/attempt') return copy.pending
+        if (event.type === 'turn/start' || event.type === 'user/message' || event.type === 'step/start') return copy.pending
+      }
+      return null
+    }
+    /**
+     * DOM controller for live subagent steps. Only rows currently marked
+     * running by the native panel are observed. Each such child Session is
+     * retained through the public sessions service until its row stops or the
+     * controller disposes, then its event subscription and reference release.
+     */
+    function installLiveSubagentSteps(win, options = {}) {
+      const doc = win?.document
+      const sessions = options.sessions
+      if (!doc?.body || typeof win.MutationObserver !== 'function' || typeof sessions?.retain !== 'function') {
+        return { dispose() {}, refresh() {} }
+      }
+      let disposed = false
+      let observer = null
+      let frame = 0
+      const entries = new Map()
+      const painted = new Map()
+      const locale = () => {
+        try { return normalizeStepLocale(typeof options.getLocale === 'function' ? options.getLocale() : 'zh') } catch { return 'zh' }
+      }
+      const release = (entry) => {
+        if (!entry || entry.disposed) return
+        entry.disposed = true
+        try { entry.off?.() } catch { /* already closed */ }
+        entry.off = null
+        entry.update = null
+        try { entry.reference?.release?.() } catch { /* already released */ }
+        entry.reference = null
+        entry.label = null
+      }
+      const paint = () => {
+        if (disposed) return
+        const active = new Set()
+        const wanted = new Map()
+        let rows = []
+        try { rows = Array.from(doc.querySelectorAll?.('[data-session-panel-activities="subagents"] [data-activity-row]') || []) } catch { rows = [] }
+        for (const row of rows) {
+          if (!row || row.getAttribute?.('data-activity-status') !== 'running') continue
+          const id = row.getAttribute('data-activity-row')
+          if (!id) continue
+          active.add(id)
+          let entry = entries.get(id)
+          if (!entry) {
+            entry = { reference: null, off: null, update: null, label: null, disposed: false }
+            entries.set(id, entry)
+            try {
+              const reference = sessions.retain(id, { source: SUBAGENT_PROGRESS_SOURCE })
+              entry.reference = reference
+              Promise.resolve(reference.ready).then(() => {
+                if (entry.disposed || disposed) return
+                const source = reference.binding?.eventSource
+                if (!source || typeof source.subscribe !== 'function') return
+                const update = () => {
+                  if (entry.disposed || disposed) return
+                  let list = []
+                  try { list = source.getSnapshot?.()?.entries || [] } catch { return }
+                  const label = subagentStepFromEntries(list, { locale: locale() })
+                  if (entry.label === label) return
+                  entry.label = label
+                  paint()
+                }
+                entry.update = update
+                entry.off = source.subscribe(update)
+                update()
+              }).catch(() => { /* session may close before opening */ })
+            } catch {
+              entries.delete(id)
+              continue
+            }
+          }
+          if (entry.label) {
+            let texts = []
+            try { texts = Array.from(row.querySelectorAll?.('[data-activity-text]') || []) } catch { texts = [] }
+            for (const text of texts) if (text?.setAttribute) wanted.set(text, entry.label)
+          }
+        }
+        for (const [id, entry] of [...entries]) {
+          if (active.has(id)) continue
+          release(entry)
+          entries.delete(id)
+        }
+        for (const node of [...painted.keys()]) {
+          if (wanted.has(node)) continue
+          try { node.removeAttribute('data-bsg-live-step') } catch { /* node already gone */ }
+          painted.delete(node)
+        }
+        for (const [node, label] of wanted) {
+          try {
+            if (node.getAttribute('data-bsg-live-step') !== label) node.setAttribute('data-bsg-live-step', label)
+            painted.set(node, label)
+          } catch { /* React replaced the text node */ }
+        }
+      }
+      const schedule = () => {
+        if (frame !== 0 || disposed) return
+        if (typeof win.requestAnimationFrame === 'function') {
+          frame = win.requestAnimationFrame(() => { frame = 0; paint() }) || 1
+        } else {
+          frame = win.setTimeout(() => { frame = 0; paint() }, 0) || 1
+        }
+      }
+      observer = new win.MutationObserver(schedule)
+      observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-activity-status', 'data-activity-row'] })
+      paint()
+      return {
+        refresh: () => {
+          if (disposed) return
+          for (const entry of entries.values()) { try { entry.update?.() } catch { /* entry closing */ } }
+          paint()
+        },
+        dispose: () => {
+          if (disposed) return
+          disposed = true
+          observer?.disconnect?.()
+          observer = null
+          if (frame !== 0) {
+            if (typeof win.cancelAnimationFrame === 'function') win.cancelAnimationFrame(frame)
+            else win.clearTimeout?.(frame)
+            frame = 0
+          }
+          for (const entry of entries.values()) release(entry)
+          entries.clear()
+          for (const node of painted.keys()) { try { node.removeAttribute('data-bsg-live-step') } catch { /* node already gone */ } }
+          painted.clear()
+        },
+      }
+    }
     /**
      * Exit choreography for transient surfaces that React removes instantly.
      * A clone keeps the last painted appearance and retracts with a short
@@ -5830,6 +6113,49 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   [data-activity-row]:nth-child(4) { animation-delay: 54ms; }
   [data-activity-row]:nth-child(5) { animation-delay: 72ms; }
   [data-activity-row]:nth-child(6) { animation-delay: 90ms; }
+
+  /* Live subagent rows keep the native name in the DOM and lay the current
+     step above it. Hovering the row reveals the native name again; a row that
+     is no longer running never matches this rule. */
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step] {
+    position: relative;
+    color: transparent !important;
+  }
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step]::after {
+    content: attr(data-bsg-live-step);
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+    color: var(--dsw-alias-label-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-step] {
+    color: inherit !important;
+  }
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-step]::after {
+    content: none;
+  }
+
+  /* Computer-use application names: a soft highlight travels across the name
+     only while the native row reports active work. Idle/finished rows and
+     reduced-motion users keep the untouched native label. */
+  [data-session-panel-activities="computer-use-apps"] [data-activity-row][data-activity-status="running"] [data-activity-text] {
+    background-image: linear-gradient(102deg, var(--dsw-alias-label-primary) 0%, var(--dsw-alias-label-primary) 38%, var(--dsw-alias-label-shimmer, #f5f5f5) 50%, var(--dsw-alias-label-primary) 62%, var(--dsw-alias-label-primary) 100%);
+    background-size: 260% 100%;
+    background-position: 0% 50%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: bsg-cua-name-sweep 2.1s linear infinite;
+  }
+  @keyframes bsg-cua-name-sweep {
+    from { background-position: 0% 50%; }
+    to { background-position: 100% 50%; }
+  }
 
   /* Drag destinations draw themselves from the anchored end. */
   .bsg-header--group-drop-before::before,
@@ -8454,6 +8780,26 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         const installUngroupedSessions = (serviceCtx) => {
           const ui = serviceCtx.uiWorkspace
           const sessions = serviceCtx.sessions
+          // Live activity rows reuse the optional sessions permission already granted
+          // here; no new injection request is needed for reading running children.
+          if (typeof sessions?.retain === 'function') {
+            serviceCtx.effect(() => {
+              const liveSteps = installLiveSubagentSteps(window, {
+                sessions,
+                getLocale: () => {
+                  try { return ctx.locale?.getLocale?.()?.active } catch { return 'zh' }
+                },
+              })
+              let unsubscribeLocale = null
+              try {
+                if (typeof ctx.locale?.subscribe === 'function') unsubscribeLocale = ctx.locale.subscribe(() => liveSteps.refresh())
+              } catch { /* locale changes are optional polish */ }
+              return () => {
+                try { unsubscribeLocale?.() } catch { /* already unsubscribed */ }
+                liveSteps.dispose()
+              }
+            }, 'bettersidebar: live subagent steps')
+          }
           if (!ui || typeof ui.startSession !== 'function' || typeof ui.openSession !== 'function' || typeof sessions?.create !== 'function') return
           const originalStart = ui.startSession
           const originalOpen = ui.openSession
@@ -8799,6 +9145,10 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         EnhanceSettingsPanel,
         installEnhanceRightSidebar,
         installFloatingSessionPanel,
+        installLiveSubagentSteps,
+        subagentStepFromEntries,
+        subagentToolStep,
+        compactLiveStep,
         createIntegratedMonitorPlugin,
         installIntegratedMonitor,
         installAmbientWhale,
