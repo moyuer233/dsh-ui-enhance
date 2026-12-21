@@ -6,10 +6,10 @@
 
 | 产物 | 尺寸 / 格式 | 源文件 |
 | --- | --- | --- |
-| `docs/assets/banner.png` | 中文横幅，3200 × 1000 RGBA 透明圆角（约 1.52 MB） | `.tools/showcase/banner.html` + `banner.css` + 共享 `showcase.css` + `whale-frame52.png` |
-| `docs/assets/showcase.png` | 中文界面长图，2240 × 11092 RGB（约 7.05 MB；单张长海报） | `.tools/showcase/showcase.html` + `showcase.css` + `whale-frame52.png` |
-| `docs/assets/banner-en.png` | 英文横幅，3200 × 1000 RGBA 透明圆角（约 1.53 MB） | `.tools/showcase/banner-en.html` + `banner-en.css` + 共享 `showcase.css` + `whale-frame52.png` |
-| `docs/assets/showcase-en.png` | 英文界面长图，2240 × 11568 RGB（约 7.50 MB；单张长海报） | `.tools/showcase/showcase-en.html` + `showcase-en.css` + `whale-frame52.png` |
+| `docs/assets/banner.png` | 中文横幅，3200 × 1000 RGBA 透明圆角（约 1.53 MB） | `.tools/showcase/banner.html` + `banner.css` + 共享 `showcase.css` + `whale-frame52.png` |
+| `docs/assets/showcase.png` | 中文界面长图，2240 × 11092 RGB（约 7.08 MB；单张长海报） | `.tools/showcase/showcase.html` + `showcase.css` + `whale-frame52.png` |
+| `docs/assets/banner-en.png` | 英文横幅，3200 × 1000 RGBA 透明圆角（约 1.54 MB） | `.tools/showcase/banner-en.html` + `banner-en.css` + 共享 `showcase.css` + `whale-frame52.png` |
+| `docs/assets/showcase-en.png` | 英文界面长图，2240 × 11610 RGB（约 7.56 MB；单张长海报） | `.tools/showcase/showcase-en.html` + `showcase-en.css` + `whale-frame52.png` |
 | `.tools/showcase/whale-frame52.png` | 2304 × 1296，RGBA（约 313 KB） | 由 `lib/assets/breach-atlas-43c5305a3d4d.webp` 第 52 帧用 Pillow 生成 |
 
 `.tools/` 被 `.gitignore` 忽略，不进入 npm 包也不提交到 GitHub；它是本工作区保留的渲染工坊。发布到仓库的是最终图片及本方法文档。编辑 `docs/assets/` 成图后，记得同步中英文 README 中的图片路径、尺寸与替代文本。旧的 `docs/assets/banner.svg` 与四张旧示意 PNG 仅留作历史文件，README 已不引用。
@@ -90,7 +90,7 @@ $height = 5546   # 用上一步 data-measure 的新值替换
   "file:///H:/bettersidebar/.tools/showcase/showcase.html"
 ```
 
-最终像素尺寸应为 `2240 × (2 × height)`、RGB、底部为海报深色背景而非白边。当前成图 2240 × 11092，约 7.05 MB。
+最终像素尺寸应为 `2240 × (2 × height)`、RGB、底部为海报深色背景而非白边。当前成图 2240 × 11092，约 7.08 MB。
 
 ### 3. 自动验收布局（避免裁切/溢出）
 
@@ -102,11 +102,11 @@ $height = 5546   # 用上一步 data-measure 的新值替换
 
 英文长海报由 `showcase-en.html` + `showcase-en.css` 生成：从中文源复制后翻译所有可见 UI 文案，不改变结构、颜色、图标或数据含义。英文单词较长，`showcase-en.css` 末尾有专门的英文排版覆盖：收紧顶部余额条字号/内边距让 `Refine fade-in` 完整显示；主题色图例允许 1–3 行换行；设置页 `.settingshot` 增至 842px 容纳两行英文说明和英文 Star 文案；About 标签列宽 56px；鲸鱼代码示例缩短并加宽编辑器；暗化背景的 `.transcript` 用 `width:auto` 防止横向溢出。模拟对话正文全部为英文，渐入特效段落按英文字母逐字形生成 opacity 阶梯。
 
-英文当前实测 `.poster` 高度 **5784 CSS px**，2x 输出 **2240 × 11568**。验收同样注入 QA 脚本检查：不得出现非装饰性 `scrollWidth > clientWidth`、文字省略或 `.dock` 底部裁切；唯一允许的溢出是 `.whalestage` 内故意伸出裁切边的鲸鱼装饰图片。若英文文案再变长，应重新量高并检查 `.fhead`、`.theme-legend`、`.dock .rs` 和三个 `<pre class="code">`。
+英文当前实测 `.poster` 高度 **5805 CSS px**，2x 输出 **2240 × 11610**。验收同样注入 QA 脚本检查：不得出现非装饰性 `scrollWidth > clientWidth`、文字省略或 `.dock` 底部裁切；唯一允许的溢出是 `.whalestage` 内故意伸出裁切边的鲸鱼装饰图片。若英文文案再变长，应重新量高并检查 `.fhead`、`.theme-legend`、`.dock .rs` 和三个 `<pre class="code">`。
 
 ## 三、渲染顶部横幅
 
-横幅是独立 1600 × 500 CSS px 画布：左侧品牌渐变图标、渐变标题、v2.6.10 胶囊与新能力标签（其中“子智能体实况”“应用名扫光”换成专属消息／星光图标）；右侧是纯 HTML/CSS 缩绘的 DSH 实景窗景（横向图标导航、树线/主题色当前会话下划线、余额条、点阵鲸鱼、带扫光的悬浮会话面板；面板内展开子智能体实时步骤、悬停原名（带鼠标指针）与空闲原名三态，运行中的电脑操作应用名带静态截帧高光），共用 `showcase.css` 的组件变量与图标，再由 `banner.css` 覆盖成横幅比例。整个 `.banner` 有 32px 圆角，主体导出透明圆角 PNG。
+横幅是独立 1600 × 500 CSS px 画布：左侧品牌渐变图标、渐变标题、v2.6.10 胶囊与新能力标签（其中“子智能体实况”“应用名扫光”换成专属消息／星光图标）；右侧是纯 HTML/CSS 缩绘的 DSH 实景窗景（横向图标导航、树线/主题色当前会话下划线、余额条、点阵鲸鱼、带扫光的悬浮会话面板；面板内展开子智能体实时步骤（尾部逐字降低透明度以示意现有文字渐入）、悬停原名（带鼠标指针）与空闲原名三态，运行中的电脑操作应用名带高对比蓝白扫光静态截帧），共用 `showcase.css` 的组件变量与图标，再由 `banner.css` 覆盖成横幅比例。整个 `.banner` 有 32px 圆角，主体导出透明圆角 PNG。
 
 英文件 `banner-en.html` + `banner-en.css` 使用英文标题 “DSH UI Enhance”、英文副标题与更紧凑的 17.2px 标签字号，使每行四个标签仍落在 746px 左栏内；画面结构与透明导出方式相同。
 
@@ -121,7 +121,7 @@ $bannerArgs = @('--headless=new','--disable-gpu','--no-sandbox','--hide-scrollba
 & $chrome @bannerArgs
 ```
 
-输出应为 **3200 × 1000 RGBA**，四角 alpha=0（透明圆角），内部不透明。中文横幅最终约 1.52 MB，英文横幅约 1.53 MB。必须保留 `--default-background-color=00000000`，否则透明角会变白/黑。`banner.html` 末尾同样带只供 `--dump-dom` 的 QA 数据脚本；生产渲染固定 500px 高且 body overflow hidden，调试 pre 被裁在画布之外，不会进入成图。若重排布局想量各元素位置，可用 `--window-size=1600,700 --dump-dom` 读取 `<pre id="__qa">`。`banner-check.png` 是历史检查图，不是 README 横幅。
+输出应为 **3200 × 1000 RGBA**，四角 alpha=0（透明圆角），内部不透明。中文横幅最终约 1.53 MB，英文横幅约 1.54 MB。必须保留 `--default-background-color=00000000`，否则透明角会变白/黑。`banner.html` 末尾同样带只供 `--dump-dom` 的 QA 数据脚本；生产渲染固定 500px 高且 body overflow hidden，调试 pre 被裁在画布之外，不会进入成图。若重排布局想量各元素位置，可用 `--window-size=1600,700 --dump-dom` 读取 `<pre id="__qa">`。`banner-check.png` 是历史检查图，不是 README 横幅。
 
 ## 四、Pillow 验收与发布
 
@@ -132,10 +132,10 @@ for f in ['H:/bettersidebar/docs/assets/showcase.png', 'H:/bettersidebar/docs/as
     im = Image.open(f)
     print(os.path.basename(f), im.size, im.mode, os.path.getsize(f), 'corner', im.getpixel((0, 0)))
 # 预期：
-# showcase.png    (2240, 11092) RGB  ~7.05 MB corner (8,13,25)
-# showcase-en.png (2240, 11568) RGB  ~7.50 MB corner (8,13,24)
-# banner.png      (3200, 1000)  RGBA ~1.52 MB corner (0,0,0,0)
-# banner-en.png   (3200, 1000)  RGBA ~1.53 MB corner (0,0,0,0)
+# showcase.png    (2240, 11092) RGB  ~7.08 MB corner (8,13,25)
+# showcase-en.png (2240, 11610) RGB  ~7.56 MB corner (8,13,24)
+# banner.png      (3200, 1000)  RGBA ~1.53 MB corner (0,0,0,0)
+# banner-en.png   (3200, 1000)  RGBA ~1.54 MB corner (0,0,0,0)
 ```
 
 - 中文 `README.md` 顶部用 `docs/assets/banner.png`、界面长图用 `docs/assets/showcase.png`；英文 `README_EN.md` 对应使用 `docs/assets/banner-en.png` 与 `docs/assets/showcase-en.png`，两侧顶部互链语言版本。改尺寸时同步更新中英文 README 文案/alt 与本文件。

@@ -34,12 +34,12 @@
 
 </div>
 
-**DSH UI Enhance** (`@moyuer233/dsh-ui-enhance`) is a local interface enhancement plugin for DeepSeek Harness, formerly known as “Better Sidebar.” It brings workspace groups, a collapsible icon rail, scroll-aware compact icon navigation, a floating session panel with live subagent work steps, a running-only shimmer for computer-use app names, ambient random dot-matrix whales, restrained glide motion, streaming ink fade-in, and DeepSeek balance and usage monitoring together in one plugin. All of its own feature toggles and balance settings live in the **UI Enhance Settings** tab in the right sidebar.
+**DSH UI Enhance** (`@moyuer233/dsh-ui-enhance`) is a local interface enhancement plugin for DeepSeek Harness, formerly known as “Better Sidebar.” On top of the native interface it adds workspace groups, a collapsible icon rail, scroll-aware compact icon navigation, and a draggable floating session panel, then refines everyday use with ambient random dot-matrix whales, restrained glide motion, streaming ink fade-in, and DeepSeek balance and usage monitoring. **While a subagent works, its floating-panel name is replaced by the latest live work step: new glyphs fade in through the existing text ink animation, and hovering restores the native name immediately. While computer use is actively operating an app, that app’s name carries a blue-white shimmer and returns to static when idle.** All of its own feature toggles and balance settings live in the **UI Enhance Settings** tab in the right sidebar.
 
 ---
 
 <p align="center">
-  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11568 high-resolution image">
+  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11610 high-resolution image">
     <img src="docs/assets/showcase-en.png?v=2.6.10" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
   </a>
 </p>
