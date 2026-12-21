@@ -3968,13 +3968,21 @@ var module = { exports: {} };
         }
         for (const node of [...painted.keys()]) {
           if (wanted.has(node)) continue
-          try { node.removeAttribute('data-bsg-live-step') } catch { /* node already gone */ }
+          try { node.removeAttribute('data-bsg-live-step'); node.removeAttribute('data-bsg-live-phase') } catch { /* node already gone */ }
           painted.delete(node)
         }
         for (const [node, label] of wanted) {
           try {
-            if (node.getAttribute('data-bsg-live-step') !== label) node.setAttribute('data-bsg-live-step', label)
-            painted.set(node, label)
+            const previous = painted.get(node)
+            const attr = node.getAttribute('data-bsg-live-step')
+            if (previous?.label === label && attr === label) continue
+            // First appearance uses phase A. Every later text change alternates
+            // to B and back, changing animation-name so Chromium restarts the
+            // fade even though the element and attribute identity stay the same.
+            const phase = previous?.phase === 'a' ? 'b' : 'a'
+            if (attr !== label) node.setAttribute('data-bsg-live-step', label)
+            node.setAttribute('data-bsg-live-phase', phase)
+            painted.set(node, { label, phase })
           } catch { /* React replaced the text node */ }
         }
       }
@@ -4007,7 +4015,7 @@ var module = { exports: {} };
           }
           for (const entry of entries.values()) release(entry)
           entries.clear()
-          for (const node of painted.keys()) { try { node.removeAttribute('data-bsg-live-step') } catch { /* node already gone */ } }
+          for (const node of painted.keys()) { try { node.removeAttribute('data-bsg-live-step'); node.removeAttribute('data-bsg-live-phase') } catch { /* node already gone */ } }
           painted.clear()
         },
       }
@@ -6190,6 +6198,12 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
+    animation: bsg-live-step-in-a 180ms var(--bsg-glide) both;
+  }
+  /* Alternating identical keyframes restart the fade only when the preview text
+     really changes; streaming the rest of the same paragraph never replays it. */
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step][data-bsg-live-phase="b"]::after {
+    animation-name: bsg-live-step-in-b;
   }
   [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-step] {
     color: inherit !important;
@@ -6214,6 +6228,14 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   @keyframes bsg-cua-name-sweep {
     from { background-position: 100% 50%; }
     to { background-position: 0% 50%; }
+  }
+  @keyframes bsg-live-step-in-a {
+    from { opacity: 0; translate: 0 2px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes bsg-live-step-in-b {
+    from { opacity: 0; translate: 0 2px; }
+    to { opacity: 1; translate: 0 0; }
   }
 
   /* Drag destinations draw themselves from the anchored end. */
