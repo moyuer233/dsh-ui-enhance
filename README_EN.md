@@ -46,13 +46,6 @@
 
 <p align="center"><sub><b>The streaming text fade-in looks best when work steps are displayed as “Detailed”.</b></sub></p>
 
-### ✨ What’s new in v2.6.10
-
-- **Live subagent steps**: while a subagent works, its name in the session panel streams the latest work step. Hovering restores the native name, and finishing or going idle also brings it back. The preview follows the main conversation’s pacing, updates only when a paragraph’s first line completes, and reuses the existing text ink fade-in.
-- **Running-only app-name shimmer**: the computer-use application name shimmers only while the app is actively working; idle and finished apps stay native and static.
-- **Polish fixes**: the floating panel no longer stays blurry after release, its drag grip was removed, and the chat-header sliders icon was enlarged.
-- Every feature or fix increments the patch version by `0.0.1`; see [GitHub Releases](https://github.com/moyuer233/dsh-ui-enhance/releases) for the detailed release notes.
-
 ## Installation
 
 Current version: `2.6.10`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
