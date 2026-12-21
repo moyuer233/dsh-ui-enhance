@@ -28,7 +28,8 @@
 <a href="https://github.com/moyuer233/dsh-ui-enhance#-star-history">Star history</a>  |
 <a href="https://github.com/moyuer233/dsh-ui-enhance#%E5%AE%89%E8%A3%85">安装</a>  |
 <a href="https://github.com/moyuer233/dsh-ui-enhance/issues">Issues</a>  |
-<a href="https://github.com/moyuer233/dsh-ui-enhance#%EF%B8%8F-%E8%B5%9E%E5%8A%A9%E6%B8%A0%E9%81%93">投喂🍚</a>
+<a href="https://github.com/moyuer233/dsh-ui-enhance#-%E8%B4%A1%E7%8C%AE">贡献</a>  |
+<a href="https://github.com/moyuer233/dsh-ui-enhance#%EF%B8%8F-%E8%B5%9E%E5%8A%A9%E6%B8%A0%E9%81%93">投喂作者🍚</a>
 
 </div>
 
