@@ -25,9 +25,10 @@
 
 <br>
 
-<a href="#-界面示意">界面示意</a> ｜
-<a href="#-安装">安装</a> ｜
-<a href="https://github.com/moyuer233/dsh-ui-enhance/issues">Issues</a>
+<a href="https://github.com/moyuer233/dsh-ui-enhance#-star-history">Star history</a>  |
+<a href="https://github.com/moyuer233/dsh-ui-enhance#%E5%AE%89%E8%A3%85">安装</a>  |
+<a href="https://github.com/moyuer233/dsh-ui-enhance/issues">Issues</a>  |
+<a href="https://github.com/moyuer233/dsh-ui-enhance#%EF%B8%8F-%E8%B5%9E%E5%8A%A9%E6%B8%A0%E9%81%93">投喂🍚</a>
 
 </div>
 
@@ -104,7 +105,7 @@ npm pack --dry-run
   <img src="https://api.star-history.com/svg?repos=moyuer233/dsh-ui-enhance&type=Date" alt="Star History Chart" width="640" />
 </a>
 
-## 🤝 Contributing
+## 🤝 贡献
 
 - **Bugs**：请在 [Issues](https://github.com/moyuer233/dsh-ui-enhance/issues) 提供复现步骤、DSH 版本、插件版本及涉及区域。
 - **Code**：建议先开 issue 描述改动，再提交 PR；推送前运行 `npm test`、`node --check client.js`、`npm pack --dry-run --json`，并在 DSH 安装验证界面。
