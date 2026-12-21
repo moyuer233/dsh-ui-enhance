@@ -1479,7 +1479,9 @@ assert.match(CSS_TEXT, /\.bsg-settings-trigger\s*\{[^}]*width:\s*28px;[^}]*heigh
 // Header settings follows native toolbar conventions: the official outline
 // sliders glyph in the native Button, plus the host Tooltip (bottom, 500ms).
 assert.match(SOURCE, /primitives = require\('@deepseek-ai\/dsh-client-ui-primitives\/client'\) \?\? null/)
-assert.match(SOURCE, /h\(SlidersIcon, \{ size: 16 \}\)/)
+assert.match(SOURCE, /h\(SlidersIcon, \{ size: 20 \}\)/)
+assert.match(SOURCE, /h\(SettingsIcon, \{ size: 20 \}\)/)
+assert.match(CSS_TEXT, /\.bsg-settings-trigger svg\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;/s)
 assert.match(SOURCE, /h\(Tooltip, \{ label, side: 'bottom', delayMs: 500 \}, trigger\)/)
 assert.doesNotMatch(SOURCE, /'aria-label': label, title: label, onClick: activate,/)
 assert.doesNotMatch(SOURCE, /M4 6h8M16 6h4|M4 6h8M12 12h8/)

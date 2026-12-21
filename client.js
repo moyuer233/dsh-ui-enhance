@@ -2539,15 +2539,16 @@ var module = { exports: {} };
       const Tooltip = primitives?.Tooltip ?? null
       const SlidersIcon = primitives?.IconSlidersTwoOutlineRegular ?? null
       const SettingsIcon = primitives?.IconSettingsOutlineRegular ?? null
-      // Match the native header utilities: official outline glyph at 16px,
-      // inside the native sm Button, with the same themed Tooltip (bottom,
-      // 500ms hover delay) used by the neighboring session-panel button.
+      // Official outline glyph at 20px so its two slim slider rows carry the
+      // same optical weight as the neighboring native header icons. Keep it
+      // inside the native sm Button with the same themed Tooltip (bottom,
+      // 500ms hover delay) used by the session-panel button.
       const icon = SlidersIcon !== null
-        ? h(SlidersIcon, { size: 16 })
+        ? h(SlidersIcon, { size: 20 })
         : SettingsIcon !== null
-          ? h(SettingsIcon, { size: 16 })
+          ? h(SettingsIcon, { size: 20 })
           : h('svg', {
-              viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor',
+              viewBox: '0 0 16 16', width: 20, height: 20, fill: 'none', stroke: 'currentColor',
               strokeWidth: 1.4, strokeLinecap: 'round', 'aria-hidden': 'true',
             },
               h('path', { d: 'M2.5 4h11M2.5 8h11M2.5 12h11' }),
@@ -6100,7 +6101,7 @@ nav[class*="_panelList"][data-bsg-nav-compact] ~ [class*="_regionArea"] > * {
 .bsg-settings-trigger:hover { color: var(--dsw-alias-label-primary, #f4f4f5); background: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.08)); }
 .bsg-settings-trigger:active { background: var(--dsw-alias-interactive-bg-active, rgba(255,255,255,.13)); }
 .bsg-settings-trigger:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #6ea8ff); outline-offset: 2px; }
-.bsg-settings-trigger svg { display: block; width: 16px; height: 16px; }
+.bsg-settings-trigger svg { display: block; width: 20px; height: 20px; }
 .bsg-rs-settings {
   box-sizing: border-box; width: 100%; max-width: 760px; height: 100%; margin: 0 auto;
   padding: 30px 28px 56px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
