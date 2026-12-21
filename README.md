@@ -18,7 +18,10 @@
 <a href="https://www.npmjs.com/package/@moyuer233/dsh-ui-enhance"><img src="https://img.shields.io/npm/dt/@moyuer233/dsh-ui-enhance?style=flat-square&label=total%20downloads&labelColor=161b22&color=CB3837" alt="total downloads" /></a>
 <a href="https://github.com/moyuer233/dsh-ui-enhance/stargazers"><img src="https://img.shields.io/github/stars/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=F5B301" alt="stars" /></a>
 <a href="https://github.com/moyuer233/dsh-ui-enhance/forks"><img src="https://img.shields.io/github/forks/moyuer233/dsh-ui-enhance?style=flat-square&labelColor=161b22&color=8957E5" alt="forks" /></a>
+<a href="https://github.com/deepseek-ai/deepseek-harness"><img alt="DeepSeek Harness plugin" src="https://img.shields.io/badge/DeepSeek%20Harness-plugin-4D6BFE.svg?style=flat-square&labelColor=161b22&logo=deepseek&logoColor=white"/></a>
 </div>
+
+[![DSH Market](https://raw.githubusercontent.com/2BingLing/dsh-market/master/assets/readme/badge-listed-zh.svg)](https://dsh.market/)
 
 <br>
 
