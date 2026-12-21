@@ -1,6 +1,6 @@
 {
   "name": "@moyuer233/dsh-ui-enhance",
-  "version": "2.6.11",
+  "version": "2.6.10",
   "description": "DSH 界面增强：工作区分组、可折叠图标栏、滚动自适应的小图标常驻导航、悬浮会话面板、子智能体实时工作步骤、电脑操作应用名扫光、随机点阵鲸鱼、动效与流式墨迹，并集成 DeepSeek 余额/Token/费用监控（不含本地用量代理）。",
   "license": "MIT",
   "publishConfig": {
