@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="DSH 界面增强 v2.6.9｜工作区分组、树形会话层级、子智能体实时工作步骤、电脑操作应用名扫光、图标折叠导航、原生右侧栏、悬浮面板扫光、余额与用量、文字渐入、随机点阵鲸鱼" />
+  <img src="docs/assets/banner.png?v=2.6.10" alt="DSH 界面增强 v2.6.10｜工作区分组、树形会话层级、子智能体实时工作步骤、电脑操作应用名扫光、图标折叠导航、原生右侧栏、悬浮面板扫光、余额与用量、文字渐入、随机点阵鲸鱼" />
 </p>
 
 <div align="center">
@@ -40,22 +40,22 @@
 
 <p align="center">
   <a href="docs/assets/showcase.png" title="点击查看 2240 × 11092 高清原图">
-    <img src="docs/assets/showcase.png" width="100%" alt="DSH 界面增强 · 界面示意：全景界面、工作区分组与拖动分组、树形连接线与会话层级、主题色插入线、折叠侧边栏与滚动后的小图标折叠、悬浮会话面板与运行边缘扫光、子智能体实时工作步骤与悬停恢复原名、自动电脑操作应用名扫光、鲸鱼代码背景、会话头部余额显示、文字渐入特效和设置页面" />
+    <img src="docs/assets/showcase.png?v=2.6.10" width="100%" alt="DSH 界面增强 · 界面示意：全景界面、工作区分组与拖动分组、树形连接线与会话层级、主题色插入线、折叠侧边栏与滚动后的小图标折叠、悬浮会话面板与运行边缘扫光、子智能体实时工作步骤与悬停恢复原名、自动电脑操作应用名扫光、鲸鱼代码背景、会话头部余额显示、文字渐入特效和设置页面" />
   </a>
 </p>
 
 <p align="center"><sub><b>文字渐入特效在工作步骤展示为“详细”时可取得最佳显示效果</sub></p>
 
-### ✨ v2.6.9 更新亮点
+### ✨ v2.6.10 更新亮点
 
 - **子智能体实时步骤**：工作时，会话面板的名称位置实时显示最新工作步骤；鼠标悬停恢复原生名称，工作结束或空闲后也显示原名。预览跟随主会话节奏，只在段首行完成时更新，并复用现有文字渐入。
 - **电脑操作应用名扫光**：自动电脑操作的应用名仅在运行中带扫光动画，空闲或结束保持原生静态文字。
 - **体验修复**：悬浮面板松手后不再持续模糊，移除拖动握把，放大会话头部设置滑杆图标。
-- 每个功能与修复递增 `0.0.1`，完整逐版记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 每个功能与修复递增 `0.0.1`，详细说明见 [GitHub Releases](https://github.com/moyuer233/dsh-ui-enhance/releases)。
 
 ## 安装
 
-当前版本 `2.6.9`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
+当前版本 `2.6.10`，npm 包名 `@moyuer233/dsh-ui-enhance`，要求 `engines.dsh: ^0.3.0-rc.3`。
 
 ```bash
 # 从 npm 安装（推荐）
@@ -87,7 +87,6 @@ npm pack --dry-run
 | `test/benchmark.mjs` | 布局比较热路径基准；`npm run benchmark` |
 | `icon.svg` | 原创插件图标 |
 | `docs/assets/banner.svg` | README 横幅（历史矢量稿，当前展示使用 PNG） |
-| [CHANGELOG.md](CHANGELOG.md) | 按功能与缺陷修复逐项递增的版本更新日志 |
 
 ## 🧩 实现说明
 

@@ -1556,7 +1556,7 @@ assert.match(CSS_TEXT, /\.bsg-rs-advanced-toggle \{[^}]*gap: 4px; margin: 0; pad
 assert.match(CSS_TEXT, /\.bsg-rs-chevron \{[^}]*width: 14px; height: 14px;/s)
 assert.match(CSS_TEXT, /\.bsg-rs-link \{[^}]*text-decoration: none;/s)
 // Star call-to-action sits at the end of About, linking to the repository.
-assert.equal(ENHANCE_VERSION, '2.6.9')
+assert.equal(ENHANCE_VERSION, '2.6.10')
 assert.ok(SOURCE.includes("'觉得好用？点开下面的链接，在仓库右上角点 Star 支持一下：'"))
 assert.match(SOURCE, /className: 'bsg-rs-star', 'data-bsg-star-link': '', 'aria-label': '★ 点个 star'/)
 assert.ok(SOURCE.includes("h('span', { className: 'bsg-rs-star-glyph', 'aria-hidden': true }, '★')"))

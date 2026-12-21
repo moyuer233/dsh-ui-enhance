@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner-en.png" alt="DSH UI Enhance v2.6.9 | Workspace groups, tree hierarchy, live subagent work steps, computer-use app-name shimmer, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, text fade-in, and ambient dot-matrix whale" />
+  <img src="docs/assets/banner-en.png?v=2.6.10" alt="DSH UI Enhance v2.6.10 | Workspace groups, tree hierarchy, live subagent work steps, computer-use app-name shimmer, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, text fade-in, and ambient dot-matrix whale" />
 </p>
 
 <div align="center">
@@ -39,23 +39,23 @@
 ---
 
 <p align="center">
-  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11526 high-resolution image">
-    <img src="docs/assets/showcase-en.png" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
+  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11568 high-resolution image">
+    <img src="docs/assets/showcase-en.png?v=2.6.10" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
   </a>
 </p>
 
 <p align="center"><sub><b>The streaming text fade-in looks best when work steps are displayed as “Detailed”.</b></sub></p>
 
-### ✨ What’s new in v2.6.9
+### ✨ What’s new in v2.6.10
 
 - **Live subagent steps**: while a subagent works, its name in the session panel streams the latest work step. Hovering restores the native name, and finishing or going idle also brings it back. The preview follows the main conversation’s pacing, updates only when a paragraph’s first line completes, and reuses the existing text ink fade-in.
 - **Running-only app-name shimmer**: the computer-use application name shimmers only while the app is actively working; idle and finished apps stay native and static.
 - **Polish fixes**: the floating panel no longer stays blurry after release, its drag grip was removed, and the chat-header sliders icon was enlarged.
-- Every feature or fix increments the patch version by `0.0.1`; see [CHANGELOG.md](CHANGELOG.md) for the full ledger.
+- Every feature or fix increments the patch version by `0.0.1`; see [GitHub Releases](https://github.com/moyuer233/dsh-ui-enhance/releases) for the detailed release notes.
 
 ## Installation
 
-Current version: `2.6.9`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
+Current version: `2.6.10`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
 
 ```bash
 # Install from npm (recommended)
@@ -87,7 +87,6 @@ npm pack --dry-run
 | `test/benchmark.mjs` | Hot-path benchmark for layout comparison; run with `npm run benchmark` |
 | `icon.svg` | Original plugin icon |
 | `docs/assets/banner-en.png` | Banner for the English README |
-| [CHANGELOG.md](CHANGELOG.md) | Patch-by-patch release ledger of features and fixes |
 
 ## 🧩 How it works
 
