@@ -20,7 +20,7 @@ const plugin = definition.factory(name => {
 assert.deepEqual(plugin.inject, ['slots', 'workspaces', 'contextMenus', 'locale', 'layout'])
 const {
   createGroupStore, normalizePersisted, groupOfWorkspace, workspaceDropAction,
-  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, ENHANCE_VERSION, ENHANCE_REPO_URL, ENHANCE_FEEDBACK_URL, FEATURE_DEFS, FEATURE_STORAGE_KEY, normalizeHostLocale, featureEnabled, setFeatureEnabled, openEnhanceSettings, installEnhanceRightSidebar, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, installLiveSubagentSteps, subagentStepFromEntries, subagentToolStep, compactLiveStep, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
+  CSS_TEXT, railGridColumns, RAIL_MOTION, railGlyphKeyframes, ENHANCE_VERSION, ENHANCE_REPO_URL, ENHANCE_FEEDBACK_URL, FEATURE_DEFS, FEATURE_STORAGE_KEY, normalizeHostLocale, featureEnabled, setFeatureEnabled, openEnhanceSettings, installEnhanceRightSidebar, startPageTransition, popupOriginFor, isPanelNavigationTarget, installSettingsTransitions, installStreamingInk, streamInkUnits, streamInkClaimDelays, installExitChoreography, installDirectionalMotion, installSidebarRail, installFloatingSessionPanel, SESSION_FLOAT_STORAGE_KEY, installLiveSubagentSteps, subagentStepFromEntries, subagentToolStep, compactLiveStep, visibleReasoningText, latestCompletedParagraphFirstLine, compactPreviewLead, workspaceDragTargetState, buildTreePaths, sessionRowSignals, sessionUnderlineGeometry, sameLayoutSnapshot, sameLayoutValue, synchronizeSidebar, createManaged, setRowIndent, resetRowIndent,
   resetManaged, paintGuideNodes, directOverflowButtons, text, zh, en, desiredHeaderActionsWidth, streamInkBudgetAllows, createHeaderNewGroupIcon, SVG_NS,
 } = plugin.__test
 
@@ -1611,15 +1611,33 @@ const durableEvent = (type, data = {}) => ({ type: 'event', event: { type, data 
 assert.equal(subagentStepFromEntries([], { locale: 'zh' }), null)
 assert.equal(subagentStepFromEntries([durableEvent('turn/start'), durableEvent('turn/end')], { locale: 'zh' }), null)
 assert.equal(subagentStepFromEntries([durableEvent('turn/start')], { locale: 'zh' }), '思考中…')
-const liveReasoning = [
+// Like the main ReasoningRow, a running preview waits for a paragraph's first
+// line to complete. Deltas inside that line never tick the label.
+const liveReasoningOpening = [
   durableEvent('tool/result'), transientChunk({ type: 'block-start', index: 0, blockType: 'reasoning' }),
-  transientChunk({ type: 'reasoning-delta', index: 0, text: '先检查 ' }), transientChunk({ type: 'reasoning-delta', index: 0, text: '面板渲染' }),
+  transientChunk({ type: 'reasoning-delta', index: 0, text: '先检查 ' }),
 ]
+assert.equal(subagentStepFromEntries(liveReasoningOpening, { locale: 'zh' }), '思考')
+assert.equal(subagentStepFromEntries([...liveReasoningOpening, transientChunk({ type: 'reasoning-delta', index: 0, text: '面板渲染' })], { locale: 'zh' }), '思考')
+const liveReasoning = [...liveReasoningOpening, transientChunk({ type: 'reasoning-delta', index: 0, text: '面板渲染\n' }), transientChunk({ type: 'reasoning-delta', index: 0, text: '下一行继续输出但不会加快预览' })]
 assert.equal(subagentStepFromEntries(liveReasoning, { locale: 'zh' }), '思考 · 先检查 面板渲染')
 assert.equal(subagentStepFromEntries(liveReasoning, { locale: 'en-US' }), 'Thinking · 先检查 面板渲染')
-const liveOutput = [...liveReasoning, transientChunk({ type: 'block-start', index: 1, blockType: 'text' }), transientChunk({ type: 'text-delta', index: 1, text: '正在写入结果' })]
+assert.equal(latestCompletedParagraphFirstLine('第一段首行\n第一段余下内容'), '第一段首行')
+assert.equal(latestCompletedParagraphFirstLine('第一段首行\n第一段余下内容\n\n第二段仍在生成'), '第一段首行')
+assert.equal(latestCompletedParagraphFirstLine('第一段首行\n第一段余下内容\n\n第二段首行\n第二段余下'), '第二段首行')
+assert.equal(subagentStepFromEntries([transientChunk({ type: 'block-start', index: 0, blockType: 'reasoning' }), transientChunk({ type: 'reasoning-delta', index: 0, text: '**重点**先看这里\n余下内容' })], { locale: 'zh' }), '思考 · 重点先看这里')
+assert.equal(visibleReasoningText('<signature>密钥签名</signature>\n真正的思考'), '真正的思考')
+assert.equal(visibleReasoningText('<signature>尚未闭合'), '')
+assert.equal(subagentStepFromEntries([transientChunk({ type: 'block-start', index: 0, blockType: 'reasoning' }), transientChunk({ type: 'reasoning-delta', index: 0, text: '<signature>内部签名不应显示</signature>最终首行\n后续' })], { locale: 'zh' }), '思考 · 最终首行')
+assert.equal(compactPreviewLead('**重点**' + '长'.repeat(200)).startsWith('重点长'), true)
+assert.equal(compactPreviewLead('**重点**' + '长'.repeat(200)).endsWith('…'), true)
+assert.ok(compactPreviewLead('长'.repeat(200)).length <= 141)
+const liveOutputStart = [...liveReasoning, transientChunk({ type: 'block-start', index: 1, blockType: 'text' }), transientChunk({ type: 'text-delta', index: 1, text: '正在写入结果' })]
+assert.equal(subagentStepFromEntries(liveOutputStart, { locale: 'zh' }), '输出')
+const liveOutput = [...liveOutputStart, transientChunk({ type: 'text-delta', index: 1, text: '\n' }), transientChunk({ type: 'text-delta', index: 1, text: '下一行继续生成' })]
 assert.equal(subagentStepFromEntries(liveOutput, { locale: 'zh' }), '输出 · 正在写入结果')
-assert.equal(subagentStepFromEntries([transientChunk({ type: 'block-start', index: 0, blockType: 'text' })], { locale: 'en' }), 'Thinking…')
+assert.equal(subagentStepFromEntries([transientChunk({ type: 'block-start', index: 0, blockType: 'text' })], { locale: 'en' }), 'Output')
+assert.equal(subagentStepFromEntries(liveOutputStart, { locale: 'en' }), 'Output')
 assert.equal(subagentStepFromEntries([durableEvent('tool/call', { name: 'read_file', arguments: '{"path":"src/client.js"}' })], { locale: 'zh' }), '读取文件 · src/client.js')
 assert.equal(subagentToolStep('run_code', '{"code":"secret body"}', 'zh'), '运行命令')
 assert.equal(subagentToolStep('cua_run_code', '{"code":"x"}', 'en'), 'Using computer')

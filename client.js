@@ -3700,6 +3700,72 @@ var module = { exports: {} };
       if (first >= 0xDC00 && first <= 0xDFFF) tail = tail.slice(1)
       return '…' + tail.trimStart()
     }
+    // Match the main conversation's collapsed reasoning preview: model
+    // signature tags are never shown, and running text advances only when the
+    // first line of a paragraph has completed, not on every streamed delta.
+    const SUBAGENT_PREVIEW_MAX = 140
+    function visibleReasoningText(value) {
+      const text = String(value == null ? '' : value)
+      if (text[0] !== '<') return text
+      const opening = '<signature>'
+      if (opening.startsWith(text)) return ''
+      if (!text.startsWith(opening)) return text
+      const closing = '</signature>'
+      const end = text.indexOf(closing, opening.length)
+      if (end === -1) return ''
+      let start = end + closing.length
+      while (start < text.length) {
+        if (text[start] === '\n') start += 1
+        else if (text[start] === '\r' && text[start + 1] === '\n') start += 2
+        else break
+      }
+      return text.slice(start)
+    }
+    function firstReasoningLine(value) {
+      const text = String(value == null ? '' : value)
+      const newline = text.indexOf('\n')
+      return newline === -1 ? text : text.slice(0, newline)
+    }
+    function latestCompletedParagraphFirstLine(value) {
+      const text = String(value == null ? '' : value)
+      let summary = ''
+      let paragraphStart = 0
+      const separator = /\r?\n(?:[\t ]*\r?\n)+/g
+      while (true) {
+        const nextParagraph = separator.exec(text)
+        const paragraphEnd = nextParagraph === null ? text.length : nextParagraph.index + nextParagraph[0].indexOf('\n')
+        const newline = text.indexOf('\n', paragraphStart)
+        if (newline !== -1 && newline <= paragraphEnd) {
+          const candidate = text.slice(paragraphStart, newline).trim()
+          if (candidate !== '') summary = candidate
+        }
+        if (nextParagraph === null) return summary
+        paragraphStart = nextParagraph.index + nextParagraph[0].length
+      }
+    }
+    /** Keep the leading part of a completed preview line; never dump the whole stream. */
+    function compactPreviewLead(value, max = SUBAGENT_PREVIEW_MAX) {
+      const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim().replaceAll('**', '')
+      if (text.length <= max) return text
+      let head = text.slice(0, max)
+      const last = head.charCodeAt(head.length - 1)
+      if (last >= 0xD800 && last <= 0xDBFF) head = head.slice(0, -1)
+      return head.trimEnd() + '…'
+    }
+    function previewFromReasoning(raw, language, streaming) {
+      const copy = stepCopy(language)
+      const display = visibleReasoningText(raw)
+      const summary = streaming ? latestCompletedParagraphFirstLine(display) : firstReasoningLine(display)
+      const text = compactPreviewLead(summary)
+      return text === '' ? copy.reasoning : copy.reasoning + ' · ' + text
+    }
+    function previewFromText(raw, language, streaming) {
+      const copy = stepCopy(language)
+      const display = String(raw == null ? '' : raw)
+      const summary = streaming ? latestCompletedParagraphFirstLine(display) : firstReasoningLine(display)
+      const text = compactPreviewLead(summary)
+      return text === '' ? copy.output : copy.output + ' · ' + text
+    }
     /** A short, safe argument hint for a tool step. Code/script bodies are intentionally omitted. */
     function toolStepHint(raw) {
       let value = raw
@@ -3765,20 +3831,13 @@ var module = { exports: {} };
       }
       return [...blocks.values()]
     }
-    function liveStepFromBlocks(blocks, language) {
-      const copy = stepCopy(language)
+    function liveStepFromBlocks(blocks, language, streaming = false) {
       for (let index = blocks.length - 1; index >= 0; index -= 1) {
         const block = blocks[index]
         if (!block) continue
-        if (block.type === 'reasoning') {
-          const text = compactLiveStep(block.text)
-          if (text !== '') return copy.reasoning + ' · ' + text
-        } else if (block.type === 'text') {
-          const text = compactLiveStep(block.text)
-          if (text !== '') return copy.output + ' · ' + text
-        } else if (block.type === 'tool-call' && block.name) {
-          return subagentToolStep(block.name, block.args, language)
-        }
+        if (block.type === 'reasoning') return previewFromReasoning(block.text, language, streaming)
+        if (block.type === 'text') return previewFromText(block.text, language, streaming)
+        if (block.type === 'tool-call' && block.name) return subagentToolStep(block.name, block.args, language)
       }
       return ''
     }
@@ -3799,7 +3858,7 @@ var module = { exports: {} };
         index -= 1
       }
       if (transients.length > 0) {
-        const live = liveStepFromBlocks(liveChunkBlocks(transients.reverse()), language)
+        const live = liveStepFromBlocks(liveChunkBlocks(transients.reverse()), language, true)
         return live === '' ? copy.pending : live
       }
       for (; index >= 0; index -= 1) {
@@ -3810,7 +3869,7 @@ var module = { exports: {} };
         if (event.type === 'assistant/message') {
           const content = event.data?.message?.content
           const blocks = Array.isArray(content) ? content.map(liveBlockState).filter(Boolean) : []
-          const label = liveStepFromBlocks(blocks, language)
+          const label = liveStepFromBlocks(blocks, language, false)
           if (label !== '') return label
           continue
         }
@@ -9149,6 +9208,9 @@ function createOverlayComponent(ctx, store, t, deleteDialog = sessionDeleteDialo
         subagentStepFromEntries,
         subagentToolStep,
         compactLiveStep,
+        visibleReasoningText,
+        latestCompletedParagraphFirstLine,
+        compactPreviewLead,
         createIntegratedMonitorPlugin,
         installIntegratedMonitor,
         installAmbientWhale,
