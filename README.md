@@ -111,6 +111,14 @@ npm pack --dry-run
 - **提交信息**：一行说明改动，不提交构建产物、临时日志、本机专用路径或备份目录。
 - **界面改动**：保持宿主原生语义、键盘与读屏体验；动效遵循 Glide 为主、少量 Pop 点缀，不做点击内缩或松手回弹。
 
+## ❤️ 赞助渠道
+
+有没有好心人给我点大白饭钱维护项目...QAQ：
+
+<a href="https://afdian.com/a/moyuer233">
+  <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%89%93%E8%B5%8F-946CE6?style=flat-square&labelColor=161b22" alt="爱发电" />
+</a>
+
 ## 📄 Licence
 
 本项目采用 **MIT License**，版权归 moyuer233 所有。完整条款见 [LICENSE](LICENSE)。
