@@ -6,11 +6,13 @@
 
 | 产物 | 尺寸 / 格式 | 源文件 |
 | --- | --- | --- |
-| `docs/assets/banner.png` | 3200 × 1000，RGBA 透明圆角（约 1.4 MB） | `.tools/showcase/banner.html` + `banner.css` + 共享 `showcase.css` + `whale-frame52.png` |
-| `docs/assets/showcase.png` | 2240 × 11050，RGB（约 6.9 MB；单张长海报） | `.tools/showcase/showcase.html` + `showcase.css` + `whale-frame52.png` |
+| `docs/assets/banner.png` | 中文横幅，3200 × 1000 RGBA 透明圆角（约 1.49 MB） | `.tools/showcase/banner.html` + `banner.css` + 共享 `showcase.css` + `whale-frame52.png` |
+| `docs/assets/showcase.png` | 中文界面长图，2240 × 11050 RGB（约 6.9 MB；单张长海报） | `.tools/showcase/showcase.html` + `showcase.css` + `whale-frame52.png` |
+| `docs/assets/banner-en.png` | 英文横幅，3200 × 1000 RGBA 透明圆角（约 1.51 MB） | `.tools/showcase/banner-en.html` + `banner-en.css` + 共享 `showcase.css` + `whale-frame52.png` |
+| `docs/assets/showcase-en.png` | 英文界面长图，2240 × 11434 RGB（约 7.32 MB；单张长海报） | `.tools/showcase/showcase-en.html` + `showcase-en.css` + `whale-frame52.png` |
 | `.tools/showcase/whale-frame52.png` | 2304 × 1296，RGBA（约 313 KB） | 由 `lib/assets/breach-atlas-43c5305a3d4d.webp` 第 52 帧用 Pillow 生成 |
 
-`.tools/` 被 `.gitignore` 忽略，不进入 npm 包也不提交到 GitHub；它是本工作区保留的渲染工坊。发布到仓库的是最终图片及本方法文档。编辑 `docs/assets/` 成图后，记得同步 README 中的尺寸/替代文本。旧的 `docs/assets/banner.svg` 与四张旧示意 PNG 仅留作历史文件，README 已不引用。
+`.tools/` 被 `.gitignore` 忽略，不进入 npm 包也不提交到 GitHub；它是本工作区保留的渲染工坊。发布到仓库的是最终图片及本方法文档。编辑 `docs/assets/` 成图后，记得同步中英文 README 中的图片路径、尺寸与替代文本。旧的 `docs/assets/banner.svg` 与四张旧示意 PNG 仅留作历史文件，README 已不引用。
 
 ## 环境
 
@@ -94,37 +96,49 @@ $height = 5525   # 用上一步 data-measure 的新值替换
 
 `.tools/showcase/qa.html` 是诊断副本：在 `showcase.html` 注入测量脚本，加载后追加隐藏的 `<pre id="__qa">` JSON（用 `lastIndexOf` 定位，不能与脚本源码中的字符串混淆）。它记录每张 `.feature` / `.shot` / `.dock` 的上下边界、`scrollWidth/Height` 与 `clientWidth/Height`，以及子元素相对 `offsetParent` 是否越界（`clipNodes`）。用与量高度相同的 `--dump-dom` 读取，确认每张卡 `scrollHeight <= clientHeight`、`clipNodes.length === 0`、设置页 `.starcta` 底边在 `.dock` 底边之上、余额 chips 不超出 `.convhead`。
 
-此前验收实际发现并修复过：设置页 Star 按钮底部超出 13px（增高 `.settingshot`）、半宽余额头部 chips 向右溢出 153px（把余额头部与渐入改为整行 `.feature.span2`）。改动后应重新跑这一步，不要凭目测交付。`qa.html`、`banner-check.png`、`ref.html` 都是诊断/历史参考，不是发布素材。
+此前验收实际发现并修复过：设置页 Star 按钮底部超出 13px（增高 `.settingshot`）、半宽余额头部 chips 向右溢出 153px（把余额头部与渐入改为整行 `.feature.span2`）。改动后应重新跑这一步，不要凭目测交付。`qa.html`、`showcase-en-qa.html`、`banner-check.png`、`ref.html` 都是诊断/历史参考，不是发布素材。
+
+### 4. 英文版变体与排版验收
+
+英文长海报由 `showcase-en.html` + `showcase-en.css` 生成：从中文源复制后翻译所有可见 UI 文案，不改变结构、颜色、图标或数据含义。英文单词较长，`showcase-en.css` 末尾有专门的英文排版覆盖：收紧顶部余额条字号/内边距让 `Refine fade-in` 完整显示；主题色图例允许 1–3 行换行；设置页 `.settingshot` 增至 842px 容纳两行英文说明和英文 Star 文案；About 标签列宽 56px；鲸鱼代码示例缩短并加宽编辑器；暗化背景的 `.transcript` 用 `width:auto` 防止横向溢出。模拟对话正文全部为英文，渐入特效段落按英文字母逐字形生成 opacity 阶梯。
+
+英文当前实测 `.poster` 高度 **5717 CSS px**，2x 输出 **2240 × 11434**。验收同样注入 QA 脚本检查：不得出现非装饰性 `scrollWidth > clientWidth`、文字省略或 `.dock` 底部裁切；唯一允许的溢出是 `.whalestage` 内故意伸出裁切边的鲸鱼装饰图片。若英文文案再变长，应重新量高并检查 `.fhead`、`.theme-legend`、`.dock .rs` 和三个 `<pre class="code">`。
 
 ## 三、渲染顶部横幅
 
 横幅是独立 1600 × 500 CSS px 画布：左侧品牌渐变图标、渐变标题、v2.6.1 胶囊与新能力标签；右侧是纯 HTML/CSS 缩绘的 DSH 实景窗景（横向图标导航、树线/主题色当前会话下划线、余额条、点阵鲸鱼、带扫光的悬浮会话面板），共用 `showcase.css` 的组件变量与图标，再由 `banner.css` 覆盖成横幅比例。整个 `.banner` 有 32px 圆角，主体导出透明圆角 PNG。
 
+英文件 `banner-en.html` + `banner-en.css` 使用英文标题 “DSH UI Enhance”、英文副标题与更紧凑的 17.2px 标签字号，使每行四个标签仍落在 746px 左栏内；画面结构与透明导出方式相同。
+
+**鲸鱼防遮挡布局**：横幅右侧缩绘窗 `.bwin` 高 432px；点阵鲸鱼 `.bwin .bwhale` 固定为 `left:211px; top:301px; width:274px; opacity:.74; right:auto`。按官方帧52在 192×108 单元中的有效边界，鲸鱼实际点阵约位于窗口局部 x=281–455、y=311–429，完整落在正文下方的空白带，并在悬浮面板（局部 x≥461、y≥125）左侧留出约 6px 间隙，不再被面板遮住只剩尾巴。若调整窗高、文字块或面板位置，要重新按有效边界核算。
+
 ```powershell
 $bannerArgs = @('--headless=new','--disable-gpu','--no-sandbox','--hide-scrollbars','--no-first-run',
   '--force-color-profile=srgb','--force-device-scale-factor=2','--window-size=1600,500',
   '--default-background-color=00000000','--virtual-time-budget=3500','--run-all-compositor-stages-before-draw',
-  "--user-data-dir=$profile", "--screenshot=$root\docs\assets\banner.png",
-  'file:///H:/bettersidebar/.tools/showcase/banner.html')
+  "--user-data-dir=$profile", "--screenshot=$root\docs\assets\banner-en.png",
+  'file:///H:/bettersidebar/.tools/showcase/banner-en.html')
 & $chrome @bannerArgs
 ```
 
-输出应为 **3200 × 1000 RGBA**，四角 alpha=0（透明圆角），内部不透明。最终约 1.44 MB。必须保留 `--default-background-color=00000000`，否则透明角会变白/黑。`banner.html` 末尾同样带只供 `--dump-dom` 的 QA 数据脚本；生产渲染固定 500px 高且 body overflow hidden，调试 pre 被裁在画布之外，不会进入成图。若重排布局想量各元素位置，可用 `--window-size=1600,700 --dump-dom` 读取 `<pre id="__qa">`。`banner-check.png` 是历史检查图，不是 README 横幅。
+输出应为 **3200 × 1000 RGBA**，四角 alpha=0（透明圆角），内部不透明。中文横幅最终约 1.49 MB，英文横幅约 1.51 MB。必须保留 `--default-background-color=00000000`，否则透明角会变白/黑。`banner.html` 末尾同样带只供 `--dump-dom` 的 QA 数据脚本；生产渲染固定 500px 高且 body overflow hidden，调试 pre 被裁在画布之外，不会进入成图。若重排布局想量各元素位置，可用 `--window-size=1600,700 --dump-dom` 读取 `<pre id="__qa">`。`banner-check.png` 是历史检查图，不是 README 横幅。
 
 ## 四、Pillow 验收与发布
 
 ```python
 from PIL import Image
 import os
-for f in ['H:/bettersidebar/docs/assets/showcase.png', 'H:/bettersidebar/docs/assets/banner.png']:
+for f in ['H:/bettersidebar/docs/assets/showcase.png', 'H:/bettersidebar/docs/assets/showcase-en.png', 'H:/bettersidebar/docs/assets/banner.png', 'H:/bettersidebar/docs/assets/banner-en.png']:
     im = Image.open(f)
     print(os.path.basename(f), im.size, im.mode, os.path.getsize(f), 'corner', im.getpixel((0, 0)))
 # 预期：
-# showcase.png (2240, 11050) RGB ~6929773 corner (8,13,25)
-# banner.png   (3200, 1000) RGBA ~1442351 corner (0,0,0,0)
+# showcase.png    (2240, 11050) RGB  ~6.93 MB corner (8,13,25)
+# showcase-en.png (2240, 11434) RGB  ~7.32 MB corner (8,13,24)
+# banner.png      (3200, 1000)  RGBA ~1.49 MB corner (0,0,0,0)
+# banner-en.png   (3200, 1000)  RGBA ~1.51 MB corner (0,0,0,0)
 ```
 
-- README 顶部用 `docs/assets/banner.png`；「界面示意」用整宽可点击的 `docs/assets/showcase.png`，alt 文本描述十组画面。改尺寸时同步更新 README 文案/alt 与本文件。
+- 中文 `README.md` 顶部用 `docs/assets/banner.png`、界面长图用 `docs/assets/showcase.png`；英文 `README_EN.md` 对应使用 `docs/assets/banner-en.png` 与 `docs/assets/showcase-en.png`，两侧顶部互链语言版本。改尺寸时同步更新中英文 README 文案/alt 与本文件。
 - 只提交 `docs/assets/*.png`、README、本方法文档等公开内容；`.tools/` 保留在本地即可。不要提交 `chrome-render/` 浏览器 profile、QA JSON 或临时参考图。
 - 渲染素材只影响文档，不改插件运行时；但发布前仍建议 `git diff --check`，不要把说明图当真实截图宣传，成图页脚已注明“示意数据均为虚构、依据源码离线渲染、非实机截图”。
 - 若未来某版只需小改文案：先改 HTML/CSS → 重量高度 → 删除旧 PNG 或让 Chrome 覆盖写出（Chrome `--screenshot` 会覆盖目标）→ 重新 Pillow 验收 → 更新 README → 提交推送。若是升级界面本身，回来同步更新 `showcase.html` 中的文案、样式与玩法，而不是在旧 PNG 上叠字。
