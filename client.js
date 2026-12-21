@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
     // Central feature preferences (right-sidebar settings tab + live wiring)
     // ---------------------------------------------------------------------
-    const ENHANCE_VERSION = '2.6.10'
+    const ENHANCE_VERSION = '2.6.11'
     const ENHANCE_REPO_URL = 'https://github.com/moyuer233/dsh-ui-enhance'
     const ENHANCE_FEEDBACK_URL = ENHANCE_REPO_URL + '/issues/new'
     const FEATURE_STORAGE_KEY = 'dsh.bettersidebar.features.v1'

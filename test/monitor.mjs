@@ -8,7 +8,7 @@ const read = rel => fs.readFileSync(path.join(root, rel), 'utf8')
 const pkg = JSON.parse(read('package.json'))
 
 // The merged plugin is self-contained but deliberately excludes proxy/CLI artifacts.
-assert.equal(pkg.version, '2.6.10')
+assert.equal(pkg.version, '2.6.11')
 assert.equal(pkg.bin, undefined)
 assert.ok(pkg.files.includes('lib/*.mjs'))
 assert.deepEqual(fs.readdirSync(path.join(root, 'lib')).sort(), ['assets', 'monitor-host.mjs', 'monitor-platform.mjs', 'monitor-service.mjs'])

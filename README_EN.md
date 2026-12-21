@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner-en.png?v=2.6.10-2" alt="DSH UI Enhance v2.6.10 | Workspace groups, tree hierarchy, live subagent work steps, computer-use app-name shimmer, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, text fade-in, and ambient dot-matrix whale" />
+  <img src="docs/assets/banner-en.png?v=2.6.11" alt="DSH UI Enhance v2.6.11 | Workspace groups, tree hierarchy, live subagent work steps, computer-use app-name shimmer, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, text fade-in, and ambient dot-matrix whale" />
 </p>
 
 <div align="center">
@@ -40,7 +40,7 @@
 
 <p align="center">
   <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11610 high-resolution image">
-    <img src="docs/assets/showcase-en.png?v=2.6.10-2" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
+    <img src="docs/assets/showcase-en.png?v=2.6.11" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
   </a>
 </p>
 
@@ -48,7 +48,7 @@
 
 ## Installation
 
-Current version: `2.6.10`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
+Current version: `2.6.11`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
 
 ```bash
 # Install from npm (recommended)
