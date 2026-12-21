@@ -6145,7 +6145,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   [data-session-panel-activities="computer-use-apps"] [data-activity-row][data-activity-status="running"] [data-activity-text] {
     background-image: linear-gradient(102deg, var(--dsw-alias-label-primary) 0%, var(--dsw-alias-label-primary) 38%, var(--dsw-alias-label-shimmer, #f5f5f5) 50%, var(--dsw-alias-label-primary) 62%, var(--dsw-alias-label-primary) 100%);
     background-size: 260% 100%;
-    background-position: 0% 50%;
+    background-position: 100% 50%;
     background-repeat: no-repeat;
     -webkit-background-clip: text;
     background-clip: text;
@@ -6153,8 +6153,8 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
     animation: bsg-cua-name-sweep 2.1s linear infinite;
   }
   @keyframes bsg-cua-name-sweep {
-    from { background-position: 0% 50%; }
-    to { background-position: 100% 50%; }
+    from { background-position: 100% 50%; }
+    to { background-position: 0% 50%; }
   }
 
   /* Drag destinations draw themselves from the anchored end. */

@@ -1725,6 +1725,8 @@ assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"
 const cuaShimmer = CSS_TEXT.match(/\[data-session-panel-activities="computer-use-apps"\] \[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\s*\{([^}]*)\}/s)?.[1] || ''
 assert.match(cuaShimmer, /background-clip:\s*text/)
 assert.match(cuaShimmer, /animation:\s*bsg-cua-name-sweep 2\.1s linear infinite/)
+assert.match(cuaShimmer, /background-position:\s*100% 50%/)
+assert.match(CSS_TEXT, /@keyframes bsg-cua-name-sweep\s*\{\s*from \{ background-position: 100% 50%; \}\s*to \{ background-position: 0% 50%; \}/, 'the highlight travels right-to-left')
 const cuaCssRules = CSS_TEXT.split('}').filter(rule => /bsg-cua-name-sweep|computer-use-apps/.test(rule))
 assert.ok(cuaCssRules.length >= 1)
 for (const rule of CSS_TEXT.match(/\[[^\]]*computer-use-apps[^\]]*\]|[^{}]*computer-use-apps[^{}]*\{/g) || []) {
