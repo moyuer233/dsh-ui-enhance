@@ -5168,32 +5168,10 @@ html[data-windows-titlebar] [data-bsg-rail] [data-bsg-return] svg {
   cursor: grab;
   will-change: transform;
 }
-[data-session-panel][data-bsg-sp-float]::before {
-  content: "⠿";
-  position: absolute;
-  top: 7px;
-  right: 10px;
-  left: auto;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--dsw-alias-label-tertiary, rgba(160, 160, 160, 0.72));
-  font: 400 15px/1 ui-monospace, monospace;
-  letter-spacing: 0;
-  border-radius: 6px;
-  opacity: 0.65;
-  pointer-events: auto;
-  user-select: none;
-  cursor: grab;
-}
-[data-session-panel][data-bsg-sp-float]::before:hover { opacity: 1; }
 [data-session-panel][data-bsg-sp-float][data-bsg-sp-dragging] {
   cursor: grabbing;
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.46), var(--dsw-elevation-prominent) !important;
 }
-[data-session-panel][data-bsg-sp-float][data-bsg-sp-dragging]::before { cursor: grabbing; }
 @property --bsg-sp-angle {
   syntax: "<angle>";
   inherits: false;
@@ -5857,7 +5835,7 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   }
 
   /* Floating panel physics: lifts while dragged, settles with a soft spring.
-     The grip itself is a tiny control so it gets a small Pop affordance. */
+     Dragging stays available on the panel surface; no visual handle is added. */
   [data-session-panel][data-bsg-sp-float] {
     transition: box-shadow 260ms var(--bsg-glide-soft), scale 180ms var(--bsg-glide-soft) !important;
   }
@@ -5865,10 +5843,6 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
     scale: 1.014;
     transition-duration: 150ms !important;
   }
-  [data-session-panel][data-bsg-sp-float]::before {
-    transition: opacity 180ms var(--bsg-standard), color 180ms var(--bsg-standard), transform 260ms var(--bsg-pop);
-  }
-  [data-session-panel][data-bsg-sp-float][data-bsg-sp-dragging]::before { transform: scale(0.94); }
 
   /* Returning from a tool page: the arrow button arrives from the rail edge. */
   [data-bsg-return]:not([hidden]) { animation: bsg-return-in 240ms var(--bsg-glide) both; }

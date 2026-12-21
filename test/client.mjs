@@ -617,6 +617,11 @@ assert.match(CSS_TEXT, /\[data-session-panel-probe\]\s*\{\s*width:\s*1px\s*!impo
 assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\][^}]*box-shadow:[^}]*!important/s)
 assert.doesNotMatch(CSS_TEXT.match(/\[data-session-panel\]\[data-bsg-sp-float\]\s*\{[^}]*\}/s)?.[0] || '', /padding-top\s*:/)
 assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp-running\][^}]*conic-gradient/s)
+// The floating card deliberately has no visible drag handle or grip glyph.
+// Dragging remains available on the panel surface itself.
+assert.doesNotMatch(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\](?:\[data-bsg-sp-dragging\])?::before/)
+assert.doesNotMatch(CSS_TEXT, /⠿/)
+assert.doesNotMatch(SOURCE, /⠿/)
 // Global motion system: spring tokens, composited interactions, and a full
 // reduced-motion escape hatch for every animation it introduces.
 assert.match(CSS_TEXT, /--bsg-glide:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
