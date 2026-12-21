@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner-en.png" alt="DSH UI Enhance v2.6.1 | Workspace groups, tree session hierarchy, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, streaming text fade-in, and ambient dot-matrix whale" />
+  <img src="docs/assets/banner-en.png" alt="DSH UI Enhance v2.6.9 | Workspace groups, tree hierarchy, live subagent work steps, computer-use app-name shimmer, icon-fold navigation, native right sidebar, floating panel sweep, balance and usage, text fade-in, and ambient dot-matrix whale" />
 </p>
 
 <div align="center">
@@ -34,21 +34,28 @@
 
 </div>
 
-**DSH UI Enhance** (`@moyuer233/dsh-ui-enhance`) is a local interface enhancement plugin for DeepSeek Harness, formerly known as “Better Sidebar.” It brings workspace groups, a collapsible icon rail, scroll-aware compact icon navigation, a floating session panel, ambient random dot-matrix whales, restrained glide motion, streaming ink fade-in, and DeepSeek balance and usage monitoring together in one plugin. All of its own feature toggles and balance settings live in the **UI Enhance Settings** tab in the right sidebar.
+**DSH UI Enhance** (`@moyuer233/dsh-ui-enhance`) is a local interface enhancement plugin for DeepSeek Harness, formerly known as “Better Sidebar.” It brings workspace groups, a collapsible icon rail, scroll-aware compact icon navigation, a floating session panel with live subagent work steps, a running-only shimmer for computer-use app names, ambient random dot-matrix whales, restrained glide motion, streaming ink fade-in, and DeepSeek balance and usage monitoring together in one plugin. All of its own feature toggles and balance settings live in the **UI Enhance Settings** tab in the right sidebar.
 
 ---
 
 <p align="center">
-  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11434 high-resolution image">
-    <img src="docs/assets/showcase-en.png" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
+  <a href="docs/assets/showcase-en.png" title="Click to view the full 2240 × 11526 high-resolution image">
+    <img src="docs/assets/showcase-en.png" width="100%" alt="DSH UI Enhance · Interface Tour: overview, workspace groups and drag-and-drop, tree guides and session hierarchy, theme-colored insertion line, collapsible sidebar and post-scroll icon folding, floating session panel and running edge sweep, live subagent work steps with hover restoration, running computer-use app-name shimmer, whale code background, balance display in the chat header, streaming text fade-in, and the settings page" />
   </a>
 </p>
 
 <p align="center"><sub><b>The streaming text fade-in looks best when work steps are displayed as “Detailed”.</b></sub></p>
 
+### ✨ What’s new in v2.6.9
+
+- **Live subagent steps**: while a subagent works, its name in the session panel streams the latest work step. Hovering restores the native name, and finishing or going idle also brings it back. The preview follows the main conversation’s pacing, updates only when a paragraph’s first line completes, and reuses the existing text ink fade-in.
+- **Running-only app-name shimmer**: the computer-use application name shimmers only while the app is actively working; idle and finished apps stay native and static.
+- **Polish fixes**: the floating panel no longer stays blurry after release, its drag grip was removed, and the chat-header sliders icon was enlarged.
+- Every feature or fix increments the patch version by `0.0.1`; see [CHANGELOG.md](CHANGELOG.md) for the full ledger.
+
 ## Installation
 
-Current version: `2.6.1`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
+Current version: `2.6.9`. npm package: `@moyuer233/dsh-ui-enhance`. Requires `engines.dsh: ^0.3.0-rc.3`.
 
 ```bash
 # Install from npm (recommended)
@@ -80,6 +87,7 @@ npm pack --dry-run
 | `test/benchmark.mjs` | Hot-path benchmark for layout comparison; run with `npm run benchmark` |
 | `icon.svg` | Original plugin icon |
 | `docs/assets/banner-en.png` | Banner for the English README |
+| [CHANGELOG.md](CHANGELOG.md) | Patch-by-patch release ledger of features and fixes |
 
 ## 🧩 How it works
 
@@ -92,7 +100,7 @@ For performance, the sidebar layout uses adaptive sampling, shape-specialized co
 ## 📝 Notes
 
 - Grouping, sidebar layout, and motion run in the browser. Local group assignments and panel positions are never uploaded or synced. Session deletion is handled by a local-only route on the host: it requires an authenticated same-origin JSON POST, resolves the real JSONL root directory through DSH `sessionPersistence`, acquires the same cross-process write lease used by writers, then clears the projection cache, moves the session directory aside, and deletes it. SQLite session persistence is currently unsupported; external backups are outside the cleanup scope.
-- Streaming ink never intercepts the network and never modifies host Markdown, copied content, or React state. It only overlays the presentation layer; when streaming ends it restores native rendering and removes every temporary layer.
+- Streaming ink never intercepts the network and never modifies host Markdown, copied content, or React state. It only overlays the presentation layer; when streaming ends it restores native rendering and removes every temporary layer. Live subagent steps in the session panel reuse this same text ink fade-in, while the native name stays in the DOM for hover and screen readers.
 - `.tools/` holds host references, screenshots, and debugging material. It is not part of the npm package.
 
 ## 📥 Download history
