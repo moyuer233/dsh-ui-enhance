@@ -622,6 +622,13 @@ assert.match(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\]\[data-bsg-sp
 assert.doesNotMatch(CSS_TEXT, /\[data-session-panel\]\[data-bsg-sp-float\](?:\[data-bsg-sp-dragging\])?::before/)
 assert.doesNotMatch(CSS_TEXT, /⠿/)
 assert.doesNotMatch(SOURCE, /⠿/)
+// Keep the lift/settle animation, but never pin a composited layer with
+// will-change: Chromium can keep the scaled raster after release, leaving the
+// whole card soft until its contents are repainted.
+const floatingPanelRule = CSS_TEXT.match(/\[data-session-panel\]\[data-bsg-sp-float\]\s*\{[^}]*\}/s)?.[0] || ''
+assert.match(floatingPanelRule, /transform:\s*translate\(/)
+assert.doesNotMatch(floatingPanelRule, /will-change\s*:/)
+assert.doesNotMatch(SOURCE, /data-bsg-sp-float[^}]*will-change/s)
 // Global motion system: spring tokens, composited interactions, and a full
 // reduced-motion escape hatch for every animation it introduces.
 assert.match(CSS_TEXT, /--bsg-glide:\s*cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/)
@@ -1132,6 +1139,11 @@ floatPanel.emit('pointerdown', { button: 0, target: floatPanel, clientX: 100, cl
 floatPanel.emit('pointermove', { clientX: 160, clientY: 90 })
 assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '60px')
 assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '40px')
+// Fractional pointer coordinates (high-DPI or scaled screens) are snapped to
+// whole pixels so the card never rests on a blurred half-pixel translation.
+floatPanel.emit('pointermove', { clientX: 160.35, clientY: 90.65 })
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '60px')
+assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '41px')
 floatPanel.emit('pointermove', { clientX: 1000, clientY: 1000 })
 assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-x'), '72px')
 assert.equal(floatPanel.style.getPropertyValue('--bsg-sp-y'), '464px')
@@ -1165,6 +1177,16 @@ assert.equal(secondPanel.hasAttribute('data-bsg-sp-float'), false)
 assert.equal((secondPanel.listeners.get('pointerdown') || []).length, 0)
 assert.equal((secondPanel.listeners.get('pointermove') || []).length, 0)
 assert.equal((floatWindowListeners.get('resize') || []).length, 0)
+
+// Placement saved by the old fractional-drag code is re-snapped on load, so
+// reopening/remounting immediately restores crisp whole-pixel rendering.
+floatWin.innerWidth = 1920
+floatWin.innerHeight = 1032
+floatStorage.setItem(SESSION_FLOAT_STORAGE_KEY, JSON.stringify({ x: 37.6, y: 21.4 }))
+const migrated = installFloatingSessionPanel(floatWin)
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-x'), '38px')
+assert.equal(secondPanel.style.getPropertyValue('--bsg-sp-y'), '21px')
+migrated.dispose()
 
 // Session and overflow indentation are restored exactly on cleanup, including
 // rows that originally carried their own inline indent.

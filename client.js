@@ -3540,7 +3540,9 @@ var module = { exports: {} };
       const clampValue = (value, min, max) => Math.min(Math.max(value, min), max)
       try {
         const saved = JSON.parse(win.localStorage?.getItem(SESSION_FLOAT_STORAGE_KEY) || 'null')
-        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) position = { x: saved.x, y: saved.y }
+        // Old versions could save a fractional translation under a high-DPI
+        // pointer. Re-snap it on load so an already-blurred card recovers too.
+        if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) position = { x: Math.round(saved.x), y: Math.round(saved.y) }
       } catch { /* storage can be unavailable in private or embedded views */ }
       const save = () => {
         try { win.localStorage?.setItem(SESSION_FLOAT_STORAGE_KEY, JSON.stringify(position)) } catch { /* non-fatal */ }
@@ -3569,8 +3571,11 @@ var module = { exports: {} };
       }
       const onMove = (event) => {
         if (drag === null || !panel) return
-        position.x = clampValue(drag.x + event.clientX - drag.clientX, drag.limits.minX, drag.limits.maxX)
-        position.y = clampValue(drag.y + event.clientY - drag.clientY, drag.limits.minY, drag.limits.maxY)
+        // Snap the final translation to whole CSS pixels. Fractional pointer
+        // coordinates (high-DPI or scaled displays) would otherwise leave the
+        // whole card pinned on a half-pixel offset after release, softening text.
+        position.x = Math.round(clampValue(drag.x + event.clientX - drag.clientX, drag.limits.minX, drag.limits.maxX))
+        position.y = Math.round(clampValue(drag.y + event.clientY - drag.clientY, drag.limits.minY, drag.limits.maxY))
         apply()
       }
       const onUp = (event) => {
@@ -3584,8 +3589,8 @@ var module = { exports: {} };
         if (!panel) return
         const bounds = limits()
         if (bounds === null) return
-        const nextX = clampValue(position.x, bounds.minX, bounds.maxX)
-        const nextY = clampValue(position.y, bounds.minY, bounds.maxY)
+        const nextX = Math.round(clampValue(position.x, bounds.minX, bounds.maxX))
+        const nextY = Math.round(clampValue(position.y, bounds.minY, bounds.maxY))
         if (nextX === position.x && nextY === position.y) return
         position = { x: nextX, y: nextY }
         apply()
@@ -3618,8 +3623,8 @@ var module = { exports: {} };
         panel.addEventListener('pointercancel', onUp)
         const bounds = limits()
         if (bounds !== null) {
-          position.x = clampValue(position.x, bounds.minX, bounds.maxX)
-          position.y = clampValue(position.y, bounds.minY, bounds.maxY)
+          position.x = Math.round(clampValue(position.x, bounds.minX, bounds.maxX))
+          position.y = Math.round(clampValue(position.y, bounds.minY, bounds.maxY))
         }
         apply()
       }
@@ -5166,7 +5171,6 @@ html[data-windows-titlebar] [data-bsg-rail] [data-bsg-return] svg {
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.38), var(--dsw-elevation-prominent) !important;
   transform: translate(var(--bsg-sp-x, 0px), var(--bsg-sp-y, 0px)) !important;
   cursor: grab;
-  will-change: transform;
 }
 [data-session-panel][data-bsg-sp-float][data-bsg-sp-dragging] {
   cursor: grabbing;
