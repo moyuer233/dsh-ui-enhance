@@ -3966,23 +3966,34 @@ var module = { exports: {} };
           release(entry)
           entries.delete(id)
         }
-        for (const node of [...painted.keys()]) {
-          if (wanted.has(node)) continue
-          try { node.removeAttribute('data-bsg-live-step'); node.removeAttribute('data-bsg-live-phase') } catch { /* node already gone */ }
-          painted.delete(node)
+        const detach = (host, entry) => {
+          try { entry?.overlay?.remove?.() } catch { /* overlay already gone */ }
+          try { host.removeAttribute('data-bsg-live-host') } catch { /* node already gone */ }
         }
-        for (const [node, label] of wanted) {
+        for (const [host, entry] of [...painted]) {
+          if (wanted.has(host) && entry.overlay?.parentElement === host) continue
+          detach(host, entry)
+          painted.delete(host)
+        }
+        for (const [host, label] of wanted) {
           try {
-            const previous = painted.get(node)
-            const attr = node.getAttribute('data-bsg-live-step')
-            if (previous?.label === label && attr === label) continue
-            // First appearance uses phase A. Every later text change alternates
-            // to B and back, changing animation-name so Chromium restarts the
-            // fade even though the element and attribute identity stay the same.
-            const phase = previous?.phase === 'a' ? 'b' : 'a'
-            if (attr !== label) node.setAttribute('data-bsg-live-step', label)
-            node.setAttribute('data-bsg-live-phase', phase)
-            painted.set(node, { label, phase })
+            const previous = painted.get(host)
+            if (previous) {
+              if (previous.label === label) continue
+              // Mutating this real text node lets the existing streaming-ink
+              // observer diff the label and fade only newly arrived glyphs.
+              previous.overlay.textContent = label
+              previous.label = label
+              continue
+            }
+            if (typeof doc.createElement !== 'function') continue
+            const overlay = doc.createElement('span')
+            overlay.setAttribute('data-bsg-live-step', '')
+            overlay.setAttribute('aria-hidden', 'true')
+            overlay.textContent = label
+            host.setAttribute('data-bsg-live-host', '')
+            host.appendChild?.(overlay)
+            painted.set(host, { label, overlay })
           } catch { /* React replaced the text node */ }
         }
       }
@@ -4015,7 +4026,10 @@ var module = { exports: {} };
           }
           for (const entry of entries.values()) release(entry)
           entries.clear()
-          for (const node of painted.keys()) { try { node.removeAttribute('data-bsg-live-step'); node.removeAttribute('data-bsg-live-phase') } catch { /* node already gone */ } }
+          for (const [host, entry] of painted) {
+            try { entry.overlay.remove() } catch { /* overlay already gone */ }
+            try { host.removeAttribute('data-bsg-live-host') } catch { /* node already gone */ }
+          }
           painted.clear()
         },
       }
@@ -4332,9 +4346,15 @@ var module = { exports: {} };
       const isSummaryCarrier = (node) => node?.nodeType === 1
         && node.matches?.(STREAM_SUMMARY_SELECTOR) === true
         && (node.parentElement?.closest?.(STREAM_SUMMARY_SELECTOR) ?? null) === null
+      const isLiveStepRoot = (node) => node?.nodeType === 1 && node.matches?.('[data-bsg-live-step]') === true
       const isInkRoot = (node) => {
         if (node?.nodeType !== 1 || !node.isConnected) return false
-        if (node.closest('.bsg-stream-ink-layer') !== null || node.closest('[aria-hidden="true"]') !== null) return false
+        if (node.closest('.bsg-stream-ink-layer') !== null) return false
+        // The live-step child is aria-hidden because the native activity name
+        // stays the accessible label; it still owns a visible text node that
+        // joins the same glyph ink pipeline as conversation summaries.
+        if (isLiveStepRoot(node)) return true
+        if (node.closest('[aria-hidden="true"]') !== null) return false
         return node.matches('div[data-streaming="true"]')
           || node.matches('span[data-streaming="true"]')
           || node.matches('[data-process-activity]')
@@ -4344,7 +4364,7 @@ var module = { exports: {} };
       const excludedInkText = (root, parent) => {
         if (parent === null || parent === undefined) return true
         if (parent.closest('.bsg-stream-ink-layer') !== null) return true
-        if (parent.closest('[aria-hidden="true"]') !== null) return true
+        if (parent.closest('[aria-hidden="true"]') !== null && parent.closest('[data-bsg-live-step]') !== root) return true
         return isProseRoot(root) && parent.closest(STREAM_FINAL_EXCLUDE_SELECTOR) !== null
       }
       const discoverInkRoots = () => {
@@ -4354,7 +4374,7 @@ var module = { exports: {} };
         // conversation remount created hundreds/thousands of WAAPI spans and
         // froze the renderer. Summary roots are adopted lazily by
         // findInkRoot() the moment their own text actually mutates.
-        const found = Array.from(doc.querySelectorAll('div[data-streaming="true"], span[data-streaming="true"]'))
+        const found = Array.from(doc.querySelectorAll('div[data-streaming="true"], span[data-streaming="true"], [data-bsg-live-step]'))
         return found.filter(isInkRoot)
       }
       const collectEligible = (root, layer) => {
@@ -4760,7 +4780,7 @@ var module = { exports: {} };
             const parent = target.parentElement
             if (parent === null || parent === undefined) continue
             if (parent.closest('.bsg-stream-ink-layer') !== null) continue
-            if (parent.closest('[aria-hidden="true"]') !== null) continue
+            if (parent.closest('[aria-hidden="true"]') !== null && parent.closest('[data-bsg-live-step]') === null) continue
             const root = findInkRoot(parent)
             if (root === null) continue
             const info = markRoot(root, false)
@@ -4787,7 +4807,7 @@ var module = { exports: {} };
           }
           const target = record.target.nodeType === 1 ? record.target : record.target.parentElement
          if (target === null || target === undefined || target.closest?.('.bsg-stream-ink-layer') !== null) continue
-          if (target.closest?.('[aria-hidden="true"]') !== null) continue
+          if (target.closest?.('[aria-hidden="true"]') !== null && target.closest?.('[data-bsg-live-step]') === null) continue
           const added = record.addedNodes
           const removed = record.removedNodes
           let relevant = false
@@ -6182,14 +6202,14 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   [data-activity-row]:nth-child(6) { animation-delay: 90ms; }
 
   /* Live subagent rows keep the native name in the DOM and lay the current
-     step above it. Hovering the row reveals the native name again; a row that
-     is no longer running never matches this rule. */
-  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step] {
+     step in a real aria-hidden child above it. The child joins the existing
+     streaming-ink animation engine, so only newly arrived glyphs fade. Hovering
+     reveals the native name; a row no longer running never matches this rule. */
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-host] {
     position: relative;
     color: transparent !important;
   }
-  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step]::after {
-    content: attr(data-bsg-live-step);
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-host] > [data-bsg-live-step] {
     position: absolute;
     inset: 0;
     display: block;
@@ -6198,18 +6218,12 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
-    animation: bsg-live-step-in-a 180ms var(--bsg-glide) both;
   }
-  /* Alternating identical keyframes restart the fade only when the preview text
-     really changes; streaming the rest of the same paragraph never replays it. */
-  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"] [data-activity-text][data-bsg-live-step][data-bsg-live-phase="b"]::after {
-    animation-name: bsg-live-step-in-b;
-  }
-  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-step] {
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-host] {
     color: inherit !important;
   }
-  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-step]::after {
-    content: none;
+  [data-session-panel-activities="subagents"] [data-activity-row][data-activity-status="running"]:hover [data-activity-text][data-bsg-live-host] > [data-bsg-live-step] {
+    display: none;
   }
 
   /* Computer-use application names: a soft highlight travels across the name
@@ -6228,14 +6242,6 @@ html[data-bsg-ink-active] [data-chat-running] [data-shimmer] > [aria-hidden="tru
   @keyframes bsg-cua-name-sweep {
     from { background-position: 100% 50%; }
     to { background-position: 0% 50%; }
-  }
-  @keyframes bsg-live-step-in-a {
-    from { opacity: 0; translate: 0 2px; }
-    to { opacity: 1; translate: 0 0; }
-  }
-  @keyframes bsg-live-step-in-b {
-    from { opacity: 0; translate: 0 2px; }
-    to { opacity: 1; translate: 0 0; }
   }
 
   /* Drag destinations draw themselves from the anchored end. */

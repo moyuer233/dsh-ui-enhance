@@ -936,7 +936,7 @@ assert.match(SOURCE, /const STREAM_INK_MIN_GAP_MS = 14/)
 assert.match(SOURCE, /const STREAM_INK_MAX_LAG_MS = 2400/)
 assert.match(SOURCE, /const paced = Math\.min\(STREAM_INK_MIN_GAP_MS, remainingBudget \/ count\)/)
 assert.match(SOURCE, /data-process-activity/)
-assert.match(SOURCE, /if \(parent\.closest\('\[aria-hidden="true"\]'\) !== null\) continue/)
+assert.match(SOURCE, /if \(parent\.closest\('\[aria-hidden="true"\]'\) !== null && parent\.closest\('\[data-bsg-live-step\]'\) === null\) continue/)
 assert.match(SOURCE, /const snapshot = collectEligible\(root, state\.layer\)/)
 assert.match(SOURCE, /if \(!info\.structural && chars !== null && chars\.size === 1\)/)
 assert.match(SOURCE, /queueSuffix\(state, 0, startedAt\)/)
@@ -967,7 +967,7 @@ assert.match(SOURCE, /attributes: true, attributeFilter: \['data-streaming', 'cl
 assert.match(SOURCE, /if \(states\.size === 0\) continue/)
 assert.match(SOURCE, /const findStateRoot = \(el\) =>/)
 assert.match(SOURCE, /if \(node\.nodeType === 1\) needsDiscovery = true/)
-assert.match(SOURCE, /doc\.querySelectorAll\('div\[data-streaming="true"\], span\[data-streaming="true"\]'\)/)
+assert.match(SOURCE, /doc\.querySelectorAll\('div\[data-streaming="true"\], span\[data-streaming="true"\], \[data-bsg-live-step\]'\)/)
 assert.match(SOURCE, /Summary roots are adopted lazily by/)
 assert.match(SOURCE, /if \(states\.size === 0\) continue\s*\n\s*const root = findInkRoot\(target\)/)
 assert.match(SOURCE, /if \(dirty\.size === 0 && !needsDiscovery\) return/)
@@ -1655,7 +1655,8 @@ assert.equal(compactTail.startsWith('…'), true)
 assert.equal(/^[\uDC00-\uDFFF]/.test(compactTail.slice(1)), false)
 assert.equal(compactTail.includes('实时输出'), true)
 
-// DOM overlay is attribute-only: React's native text node stays untouched.
+// DOM overlay is a real aria-hidden child: the native text node stays untouched
+// for hover and accessibility, while the child feeds the existing ink engine.
 const liveBody = new FakeElement(['body'])
 liveBody.markConnected(true)
 const liveSection = new FakeElement([], { 'data-session-panel-activities': 'subagents' })
@@ -1670,12 +1671,17 @@ liveRow.querySelectorAll = selector => selector === '[data-activity-text]' ? [li
 let liveQueue = []
 let liveNextId = 1
 const liveWin = {
-  document: { body: liveBody, querySelectorAll: selector => liveBody.querySelectorAll(selector) },
+  document: {
+    body: liveBody,
+    querySelectorAll: selector => liveBody.querySelectorAll(selector),
+    createElement: tag => new FakeElement([tag]),
+  },
   MutationObserver: FakeMutationObserver,
   requestAnimationFrame: callback => { liveQueue.push(callback); return liveNextId++ },
   cancelAnimationFrame: () => {},
 }
 const liveSync = () => { const jobs = liveQueue; liveQueue = []; for (const job of jobs) job() }
+const liveOverlay = () => liveText.children.find(child => child.hasAttribute('data-bsg-live-step')) || null
 const references = []
 const makeLiveReference = id => {
   const listeners = new Set()
@@ -1697,31 +1703,36 @@ const liveRetains = []
 const liveSessions = { retain(id, options) { const ref = makeLiveReference(id); liveRetains.push({ id, source: options.source, ref }); return ref } }
 let liveLocale = 'zh'
 const liveSteps = installLiveSubagentSteps(liveWin, { sessions: liveSessions, getLocale: () => liveLocale })
-assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
+assert.equal(liveOverlay(), null)
+assert.equal(liveText.hasAttribute('data-bsg-live-host'), false)
 assert.equal(liveText.textContent, '研究员')
 assert.equal(liveRetains.length, 1)
 assert.equal(liveRetains[0].id, 'child-session-1')
 assert.ok(liveRetains[0].source.includes('ui-enhance'))
 await Promise.resolve(); await Promise.resolve()
 references[0].push(liveReasoning)
-assert.equal(liveText.getAttribute('data-bsg-live-step'), '思考 · 先检查 面板渲染')
-assert.equal(liveText.getAttribute('data-bsg-live-phase'), 'a', 'first preview fades in with phase A')
+assert.equal(liveText.getAttribute('data-bsg-live-host'), '')
+assert.equal(liveOverlay().getAttribute('data-bsg-live-step'), '')
+assert.equal(liveOverlay().getAttribute('aria-hidden'), 'true')
+assert.equal(liveOverlay().textContent, '思考 · 先检查 面板渲染')
+assert.equal(liveOverlay().hasAttribute('data-bsg-live-phase'), false, 'no private fade phase; the existing ink engine owns the transition')
 assert.equal(liveText.textContent, '研究员', 'native name remains untouched for hover and accessibility')
-// More streamed text inside the same paragraph keeps the same summary and
-// must not restart the entrance animation.
+const firstOverlay = liveOverlay()
+// More streamed text inside the same paragraph keeps the same summary and does
+// not touch the overlay text node, so the ink engine sees no new glyphs.
 const liveReasoningContinuation = [...liveReasoning, transientChunk({ type: 'reasoning-delta', index: 0, text: '同一段余下继续输出但不刷新摘要' })]
 assert.equal(subagentStepFromEntries(liveReasoningContinuation, { locale: 'zh' }), '思考 · 先检查 面板渲染')
 references[0].push(liveReasoningContinuation)
-assert.equal(liveText.getAttribute('data-bsg-live-step'), '思考 · 先检查 面板渲染')
-assert.equal(liveText.getAttribute('data-bsg-live-phase'), 'a', 'unchanged preview never replays the fade')
+assert.equal(liveOverlay(), firstOverlay)
+assert.equal(liveOverlay().textContent, '思考 · 先检查 面板渲染')
 references[0].push(liveOutput)
-assert.equal(liveText.getAttribute('data-bsg-live-step'), '输出 · 正在写入结果')
-assert.equal(liveText.getAttribute('data-bsg-live-phase'), 'b', 'new preview text flips animation-name to fade in again')
+assert.equal(liveOverlay(), firstOverlay, 'the same overlay text node is updated so the engine can diff glyphs')
+assert.equal(liveOverlay().textContent, '输出 · 正在写入结果')
 // Finishing work returns the native name immediately and releases the live session.
 liveRow.setAttribute('data-activity-status', 'done')
 liveSync()
-assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
-assert.equal(liveText.hasAttribute('data-bsg-live-phase'), false)
+assert.equal(liveOverlay(), null)
+assert.equal(liveText.hasAttribute('data-bsg-live-host'), false)
 assert.equal(references[0].released, 1)
 assert.equal(liveRetains.length, 1)
 // Another running turn reattaches once and streams again.
@@ -1730,33 +1741,48 @@ liveSync()
 await Promise.resolve(); await Promise.resolve()
 assert.equal(liveRetains.length, 2)
 references[1].push(liveTool)
-assert.equal(liveText.getAttribute('data-bsg-live-step'), '写入文件')
-assert.equal(liveText.getAttribute('data-bsg-live-phase'), 'a', 'a new running turn starts from phase A again')
-// Locale refresh relabels the same live step without reopening the subagent.
+assert.equal(liveOverlay().textContent, '写入文件')
+// Locale refresh relabels the same live overlay without reopening the subagent.
+const secondOverlay = liveOverlay()
 liveLocale = 'en'
 liveSteps.refresh()
-assert.equal(liveText.getAttribute('data-bsg-live-step'), 'Writing file')
-assert.equal(liveText.getAttribute('data-bsg-live-phase'), 'b', 'a visible text change replays the entrance')
+assert.equal(liveOverlay(), secondOverlay)
+assert.equal(liveOverlay().textContent, 'Writing file')
 liveRow.setAttribute('data-activity-status', 'inactive')
 liveSync()
 assert.equal(references[1].released, 1)
-assert.equal(liveText.hasAttribute('data-bsg-live-step'), false)
-assert.equal(liveText.hasAttribute('data-bsg-live-phase'), false)
+assert.equal(liveOverlay(), null)
+assert.equal(liveText.hasAttribute('data-bsg-live-host'), false)
+// Disposing mid-work also removes the owned child and releases the last reference.
+liveRow.setAttribute('data-activity-status', 'running')
+liveSync()
+await Promise.resolve(); await Promise.resolve()
+assert.equal(liveRetains.length, 3)
+references[2].push(liveTool)
+assert.equal(liveOverlay().textContent, 'Writing file')
 liveSteps.dispose()
+assert.equal(liveOverlay(), null)
+assert.equal(liveText.hasAttribute('data-bsg-live-host'), false)
+assert.equal(references[2].released, 1)
 assert.equal(liveBody.observers.length, 0)
 assert.equal(liveRow.observers.length, 0)
 
 // CSS scope: only running computer-use names shimmer; subagent overlay is
 // hidden on row hover and non-running rows never match either live effect.
 const activityCss = CSS_TEXT.slice(CSS_TEXT.indexOf('[data-session-panel-activities="subagents"]'))
-assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\[data-bsg-live-step\]\s*\{[^}]*color:\s*transparent/s)
-assert.match(activityCss, /\[data-bsg-live-step\]::after\s*\{[^}]*content:\s*attr\(data-bsg-live-step\)/s)
-assert.match(activityCss, /\[data-bsg-live-step\]::after\s*\{[^}]*animation:\s*bsg-live-step-in-a 180ms var\(--bsg-glide\) both/s)
-assert.match(activityCss, /\[data-bsg-live-phase="b"\]::after\s*\{\s*animation-name:\s*bsg-live-step-in-b/s)
-assert.match(CSS_TEXT, /@keyframes bsg-live-step-in-a\s*\{\s*from \{ opacity: 0; translate: 0 2px; \}\s*to \{ opacity: 1; translate: 0 0; \}/)
-assert.match(CSS_TEXT, /@keyframes bsg-live-step-in-b\s*\{\s*from \{ opacity: 0; translate: 0 2px; \}\s*to \{ opacity: 1; translate: 0 0; \}/)
-assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-step\]::after\s*\{[^}]*content:\s*none/s)
-assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-step\]\s*\{[^}]*color:\s*inherit/s)
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\[data-bsg-live-host\]\s*\{[^}]*position:\s*relative;[^}]*color:\s*transparent/s)
+assert.match(activityCss, /\[data-activity-text\]\[data-bsg-live-host\]\s*>\s*\[data-bsg-live-step\]\s*\{[^}]*position:\s*absolute;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/s)
+assert.doesNotMatch(activityCss, /\[data-bsg-live-step\]::after/, 'the short preview is a real text node, not generated content')
+assert.doesNotMatch(CSS_TEXT, /bsg-live-step-in-[ab]/, 'no private fade keyframes: reuse the existing streaming-ink fade')
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-host\]\s*\{[^}]*color:\s*inherit/s)
+assert.match(activityCss, /\[data-activity-row\]\[data-activity-status="running"\]:hover \[data-activity-text\]\[data-bsg-live-host\]\s*>\s*\[data-bsg-live-step\]\s*\{[^}]*display:\s*none/s)
+// The real overlay is adopted by the same per-glyph pipeline as main-chat text.
+assert.match(SOURCE, /const isLiveStepRoot = \(node\) => [^\n]*'\[data-bsg-live-step\]'/)
+assert.match(SOURCE, /if \(isLiveStepRoot\(node\)\) return true/)
+assert.match(SOURCE, /doc\.querySelectorAll\('div\[data-streaming="true"\], span\[data-streaming="true"\], \[data-bsg-live-step\]'\)/)
+assert.match(SOURCE, /parent\.closest\('\[data-bsg-live-step\]'\) === null\) continue/)
+assert.match(SOURCE, /target\.closest\?\.\('\[data-bsg-live-step\]'\) === null\) continue/)
+assert.match(SOURCE, /previous\.overlay\.textContent = label/)
 const cuaShimmer = CSS_TEXT.match(/\[data-session-panel-activities="computer-use-apps"\] \[data-activity-row\]\[data-activity-status="running"\] \[data-activity-text\]\s*\{([^}]*)\}/s)?.[1] || ''
 assert.match(cuaShimmer, /background-clip:\s*text/)
 assert.match(cuaShimmer, /animation:\s*bsg-cua-name-sweep 2\.1s linear infinite/)
@@ -1768,10 +1794,11 @@ for (const rule of CSS_TEXT.match(/\[[^\]]*computer-use-apps[^\]]*\]|[^{}]*compu
   assert.match(rule + '}', /data-activity-status="running"/)
 }
 assert.doesNotMatch(CSS_TEXT, /data-session-panel-activities="computer-use-apps"[^{]*\[data-bsg-live-step\]/)
-// The sweep and live-step entrance live inside the no-preference motion media, so reduced motion keeps plain text.
+// The shimmer lives inside the no-preference motion media; live preview ink is
+// controlled by the existing streaming-ink feature and its reduced-motion guard.
 assert.ok(CSS_TEXT.indexOf('@media (prefers-reduced-motion: no-preference)') < CSS_TEXT.indexOf('computer-use-apps'))
-assert.ok(CSS_TEXT.indexOf('@media (prefers-reduced-motion: no-preference)') < CSS_TEXT.indexOf('bsg-live-step-in-a'))
-assert.ok(CSS_TEXT.indexOf('@media (prefers-reduced-motion: no-preference)') < CSS_TEXT.indexOf('[data-bsg-live-step]::after'))
-assert.equal((CSS_TEXT.match(/@keyframes bsg-live-step-in-a/g) || []).length, 1)
+assert.match(SOURCE, /if \(parent\.closest\('\.bsg-stream-ink-layer'\) !== null\) continue\n            if \(parent\.closest\('\[aria-hidden="true"\]'\) !== null && parent\.closest\('\[data-bsg-live-step\]'\) === null\) continue/)
+assert.match(SOURCE, /function installStreamingInk\(win\)/)
+
 unsubscribe()
 console.log('client model tests passed:', notifications, 'store notifications')
